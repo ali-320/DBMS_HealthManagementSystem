@@ -33,4 +33,19 @@ Numeric feature, and supervised features, have been fixed, and hope so that code
 Problem: Forgot to save the test data as well.
 
 Test #9:
-Going to save the test data as well.
+Going to save the test data as well. This was a success as well.
+
+Test #10:
+I tried to train the models, but it again gave error. I believe it is due to the line 73, when it 
+tries to save data in anomaly alert while defining alert_io. Let's try to solve this. Most is solved,
+but we have new issues. The anomaly_score of isolation_forest model ranges from negative to positive values. 
+More negative means higher anomaly. 
+Now the check constraint in DBS should be changed so that negative values can be entered in anomaly_score.
+
+Insights: Two models can be trained through the model_creation.py script. Can't seem to do with autoencoder.
+Only isolation_forest can insert data in table.
+
+Test #11:
+Have divided heart_data into more tables for readability.
+Data insertion was success, preparation was success as well.
+

@@ -14,14 +14,9 @@ USE ai_health_prototype;
 -- ========================
 CREATE TABLE patients (
     patient_id INT PRIMARY KEY,        -- Use CSV "_id" here (external system ID)
-    age DECIMAL(5,2) CHECK (age >= 0), -- Age in years, allow decimals
-    gender ENUM('Male', 'Female', 'Other', 'Unknown') DEFAULT 'Unknown',
+    p_name VARCHAR(100) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
-
--- Index for age-based queries (e.g., risk stratification)
-CREATE INDEX idx_patients_age ON patients(age);
-
 
 -- ========================
 -- Table: heart_data
@@ -32,6 +27,8 @@ CREATE TABLE heart_data (
     patient_id INT NOT NULL,
     
     -- Demographics
+    age INT,
+    gender ENUM('Male', 'Female', 'Other', 'Unknown') DEFAULT 'Unknown',
     age_group VARCHAR(50),
     locality VARCHAR(255),
     marital_status ENUM('Single', 'Married', 'Divorced', 'Widowed', 'Unknown') DEFAULT 'Unknown',
@@ -118,7 +115,7 @@ CREATE INDEX idx_heart_data_diagnosis ON heart_data(diagnosis(100));
 -- Tracks ML models for reproducibility
 -- ========================
 CREATE TABLE model_registry (
-    model_id INT AUTO_INCREMENT PRIMARY KEY,
+    model_id INT PRIMARY KEY,
     model_name VARCHAR(100) NOT NULL,
     version VARCHAR(50) NOT NULL,
     artifact_path VARCHAR(255) NOT NULL, -- Path to saved model file
