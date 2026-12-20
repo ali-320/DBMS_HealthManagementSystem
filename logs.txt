@@ -49,3 +49,5 @@ Test #11:
 Have divided heart_data into more tables for readability.
 Data insertion was success, preparation was success as well.
 
+Test #12:
+Model training and data insertion was a success.
