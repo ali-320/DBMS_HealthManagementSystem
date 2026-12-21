@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 import pandas as pd
 import numpy as np
 from sqlalchemy import create_engine
@@ -26,12 +28,18 @@ def get_anomalous_features(row, feature_means, feature_stds, threshold=2.0):
     return anomalous_feats
 
 # Configuration
-DB_USER = "root"
-DB_PASSWORD = "405658"  # TODO: Move to .env later
-DB_HOST = "localhost"
-DB_NAME = "ai_health_prototype_2"
-BASE_PATH = "/media/ali/823E5A503E5A3D7B/DBMS project"
-MODEL_DIR = f"{BASE_PATH}/models"
+# Set these in your environment (see .env.example). Do not hard-code passwords.
+DB_USER = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD")
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_NAME = os.getenv("DB_NAME", "ai_health_prototype_2")
+if not DB_PASSWORD:
+    raise SystemExit("DB_PASSWORD is not set. Export it or load .env before running this script.")
+
+# Project root is the folder above models/, so paths work on any machine.
+BASE_PATH = Path(__file__).resolve().parent.parent
+MODEL_DIR = (BASE_PATH / "models").as_posix()
+PREPROCESS_DIR = (BASE_PATH / "Pre_Process").as_posix()
 FEATURES = [
     'bp', 'thrombolysis', 'trestbps', 'c_p_k', 'ck_mb',
     's_cr', 's_sodium', 'platelet_count',
@@ -47,9 +55,9 @@ engine = create_engine(f'mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}/{DB_N
 
 # Add meta-data in the model_registry
 model_metadata = [
-    {'model_id': 1, 'model_name': 'IsolationForest', 'version': 'v1', 'artifact_path': f'{MODEL_DIR}/iso_forest.pkl', 'metrics': '{}'},
-    {'model_id': 2, 'model_name': 'DenseAutoencoder', 'version': 'v1', 'artifact_path': f'{MODEL_DIR}/autoencoder.h5', 'metrics': '{}'},
-    {'model_id': 3, 'model_name': 'XGBoost', 'version': 'v1', 'artifact_path': f'{MODEL_DIR}/xgb.pkl', 'metrics': '{}'}
+    {'model_id': 1, 'model_name': 'IsolationForest', 'version': 'v1', 'artifact_path': f'{MODEL_DIR}/iso_forest_2.pkl', 'metrics': '{}'},
+    {'model_id': 2, 'model_name': 'DenseAutoencoder', 'version': 'v1', 'artifact_path': f'{MODEL_DIR}/autoencoder_2.h5', 'metrics': '{}'},
+    {'model_id': 3, 'model_name': 'XGBoost', 'version': 'v1', 'artifact_path': f'{MODEL_DIR}/xgb_2.pkl', 'metrics': '{}'}
 ]
 
 # ============================
@@ -68,11 +76,11 @@ else:
     print("No new models to insert — all model_ids already exist.")
 
 # Load prepared data (adjust paths if you saved CSVs)
-X_unsupervised = pd.read_csv('./Pre_Process/prepared_unsupervised_2.csv')
-X_train = pd.read_csv('./Pre_Process/X_train_sup_2.csv')
-y_train = pd.read_csv('./Pre_Process/y_train_sup_2.csv').values.ravel()
-X_test = pd.read_csv('./Pre_Process/X_test_2.csv')
-y_test = pd.read_csv('./Pre_Process/y_test_2.csv').values.ravel()
+X_unsupervised = pd.read_csv(f'{PREPROCESS_DIR}/prepared_unsupervised_2.csv')
+X_train = pd.read_csv(f'{PREPROCESS_DIR}/X_train_sup_2.csv')
+y_train = pd.read_csv(f'{PREPROCESS_DIR}/y_train_sup_2.csv').values.ravel()
+X_test = pd.read_csv(f'{PREPROCESS_DIR}/X_test_2.csv')
+y_test = pd.read_csv(f'{PREPROCESS_DIR}/y_test_2.csv').values.ravel()
 
 # For full predictions/alerts, load full supervised data if needed; assuming X_unsupervised has same features, but for XGBoost need labels for training
 # But for alerts, we'll predict on full X_unsupervised assuming it's feature-only
@@ -208,7 +216,7 @@ xgb_test_probs = xgb.predict_proba(X_test)[:, 1]
 xgb_test_preds = xgb.predict(X_test)
 
 #Full dataset to test xgb boost
-X_full_sup = pd.read_csv('./Pre_Process/X_full_sup_2.csv')  # should have 368 rows
+X_full_sup = pd.read_csv(f'{PREPROCESS_DIR}/X_full_sup_2.csv')  # should have 368 rows
 # For alerts, predict on full data
 xgb_full_probs = xgb.predict_proba(X_full_sup)[:, 1]
 df_orig['xgb_anomaly_score'] = xgb_full_probs
@@ -252,7 +260,7 @@ plt.xlabel('Blood Pressure')
 plt.ylabel('CPK')
 plt.title('Isolation Forest: Anomalies in Vitals')
 plt.colorbar(label='Anomaly (-1) vs Normal (1)')
-plt.savefig(f'{BASE_PATH}/iso_anomaly_plot_2.png')
+plt.savefig(f'{BASE_PATH.as_posix()}/iso_anomaly_plot_2.png')
 plt.close()
 
 # Model metrics mapping (expanded)

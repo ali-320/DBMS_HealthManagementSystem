@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 from sqlalchemy import create_engine
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
@@ -7,10 +8,13 @@ from sklearn.pipeline import Pipeline
 from sklearn.model_selection import train_test_split
 
 # ====== STEP 1: CONFIGURATION ======
-DB_USER = "root"
-DB_PASSWORD = "405658"  # Move to .env for security
-DB_HOST = "localhost"
-DB_NAME = "ai_health_prototype_2"
+# Set these in your environment (see .env.example). Do not hard-code passwords.
+DB_USER = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD")
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_NAME = os.getenv("DB_NAME", "ai_health_prototype_2")
+if not DB_PASSWORD:
+    raise SystemExit("DB_PASSWORD is not set. Export it or load .env before running this script.")
 
 TABLE_COLUMNS = {
     "heart_data": ["patient_id"],  # Main table

@@ -1,55 +1,70 @@
 export interface Patient {
   patient_id: number
-  p_name?: string // Added patient name field to match database schema
+  full_name: string
+  age: number | null
+  gender: "Male" | "Female" | "Other" | null
+  phone: string | null
+  blood_group: string | null
+  address: string | null
+  medical_notes: string | null
   created_at: string
   updated_at: string
+  reading_count?: number
+  last_reading_at?: string | null
+  active_alerts?: number
+  device_id?: string | null
+  devices?: Device[]
 }
 
-export interface HeartData {
-  record_id: number
+export interface Device {
+  device_id: string
+  device_name: string | null
+  patient_id: number | null
+  patient_name?: string | null
+  status: "online" | "offline"
+  last_seen: string | null
+  created_at: string
+}
+
+export interface VitalReading {
+  reading_id: number
   patient_id: number
-  age: number
-  sex: string
-  chest_pain_type: number
-  resting_bp: number
-  cholesterol: number
-  fasting_bs: number
-  resting_ecg: number
-  max_hr: number
-  exercise_angina: number
-  oldpeak: number
-  st_slope: number
-  target: number
-  created_at: string
-  updated_at: string
+  device_id: string
+  recorded_at: string
+  heart_rate_bpm: number | string | null
+  rr_interval_ms: number | string | null
+  spo2: number | string | null
+  pulse_rate_bpm: number | string | null
+  perfusion_index: number | string | null
+  rhythm_class: string | null
+  signal_quality_index: number | string | null
+  leads_off: boolean
+  finger_detected: boolean
+  ecg_samples: number[] | null
+  ecg_unit?: string | null
+  ecg_sample_rate_hz?: number | null
+  ecg_points?: number | null
 }
 
-export interface AnomalyAlert {
+export interface AlertItem {
   alert_id: number
   patient_id: number
-  model_id: number
-  anomaly_score: number | string // Allow string type from database
-  threshold?: number | string // Made optional and allow string type
-  detected_at: string
-  severity?: "low" | "medium" | "high" // Made optional since not in database
-  status: "new" | "acknowledged" | "resolved"
-  acknowledged?: boolean // Added acknowledged field from database
-  details?: any // Added details field from database
-  metadata?: any
-  model_name?: string
-  model_type?: string
-  patient_name?: string // Added patient name for display
-  version?: string // Added model version
+  reading_id: number | null
+  alert_type: string
+  severity: "low" | "medium" | "high"
+  message: string
+  details: Record<string, unknown> | null
+  acknowledged: boolean
+  created_at: string
+  patient_name?: string
 }
 
-export interface ModelInfo {
-  model_id: number
-  model_name: string
-  model_type: string
-  version: string
+export interface ClinicalRecord {
+  record_id: number
+  patient_id: number
+  doctor_name: string | null
+  record_type: string
+  title: string
+  notes: string | null
   created_at: string
-  updated_at: string
-  is_active: boolean
-  hyperparameters?: any
-  performance_metrics?: any
 }

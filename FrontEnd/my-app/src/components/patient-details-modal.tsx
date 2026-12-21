@@ -1,8 +1,8 @@
 "use client"
 
 import type React from "react"
+import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
-import { useState, useEffect } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,439 +12,460 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Heart, Plus, Calendar, Activity } from "lucide-react"
-
-interface HeartData {
-  record_id: number
-  patient_id: number
-  age: number
-  sex: string
-  chest_pain_type: number
-  resting_bp: number
-  cholesterol: number
-  fasting_bs: number
-  resting_ecg: number
-  max_hr: number
-  exercise_angina: number
-  oldpeak: number
-  st_slope: number
-  target: number
-  created_at: string
-  updated_at: string
-}
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { Activity, AlertTriangle, CheckCircle, FileText, Heart, Plus } from "lucide-react"
+import type { AlertItem, ClinicalRecord, Patient, VitalReading } from "@/lib/type"
+import { formatDateTime, formatNumber, formatTime, severityVariant } from "@/lib/format"
 
 interface PatientDetailsModalProps {
   patientId: number | null
   isOpen: boolean
   onClose: () => void
-  onDataAdded: () => void
+  onDataChanged?: () => void
 }
 
-export function PatientDetailsModal({ patientId, isOpen, onClose, onDataAdded }: PatientDetailsModalProps) {
-  const [heartData, setHeartData] = useState<HeartData[]>([])
-  const [loading, setLoading] = useState(false)
-  const [showAddForm, setShowAddForm] = useState(false)
+const EMPTY_RECORD = {
+  doctor_name: "",
+  record_type: "note",
+  title: "",
+  notes: "",
+}
 
-  const [formData, setFormData] = useState({
-    age: "",
-    sex: "",
-    chest_pain_type: "",
-    resting_bp: "",
-    cholesterol: "",
-    fasting_bs: "",
-    resting_ecg: "",
-    max_hr: "",
-    exercise_angina: "",
-    oldpeak: "",
-    st_slope: "",
-    target: "",
-  })
+function VitalTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-lg font-semibold">{value}</p>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  )
+}
+
+export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged }: PatientDetailsModalProps) {
+  const [patient, setPatient] = useState<Patient | null>(null)
+  const [readings, setReadings] = useState<VitalReading[]>([])
+  const [records, setRecords] = useState<ClinicalRecord[]>([])
+  const [alerts, setAlerts] = useState<AlertItem[]>([])
+  const [loading, setLoading] = useState(false)
+  const [recordForm, setRecordForm] = useState(EMPTY_RECORD)
+  const [savingRecord, setSavingRecord] = useState(false)
+
+  const fetchPatient = useCallback(async () => {
+    if (!patientId) return
+    const response = await fetch(`/api/patients/${patientId}`)
+    if (response.ok) setPatient(await response.json())
+  }, [patientId])
+
+  const fetchReadings = useCallback(async () => {
+    if (!patientId) return
+    const response = await fetch(`/api/patients/${patientId}/readings?limit=20`)
+    if (response.ok) setReadings(await response.json())
+  }, [patientId])
+
+  const fetchRecords = useCallback(async () => {
+    if (!patientId) return
+    const response = await fetch(`/api/patients/${patientId}/records`)
+    if (response.ok) setRecords(await response.json())
+  }, [patientId])
+
+  const fetchAlerts = useCallback(async () => {
+    if (!patientId) return
+    const response = await fetch(`/api/alerts?patient_id=${patientId}&limit=50`)
+    if (response.ok) setAlerts(await response.json())
+  }, [patientId])
 
   useEffect(() => {
-    if (patientId && isOpen) {
-      fetchHeartData()
-    }
-  }, [patientId, isOpen])
-
-  const fetchHeartData = async () => {
-    if (!patientId) return
-
+    if (!patientId || !isOpen) return
     setLoading(true)
-    try {
-      const response = await fetch(`/api/patients/${patientId}/heart-data`)
-      const data = await response.json()
-      setHeartData(data)
-    } catch (error) {
-      console.error("Error fetching heart data:", error)
-      toast.error("Error", {
-        description: "Failed to fetch patient data",
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
+    setRecordForm(EMPTY_RECORD)
+    Promise.all([fetchPatient(), fetchReadings(), fetchRecords(), fetchAlerts()]).finally(() => setLoading(false))
+  }, [patientId, isOpen, fetchPatient, fetchReadings, fetchRecords, fetchAlerts])
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // Live refresh of readings and alerts while the modal is open.
+  useEffect(() => {
+    if (!patientId || !isOpen) return
+    const interval = setInterval(() => {
+      fetchReadings()
+      fetchAlerts()
+    }, 5000)
+    return () => clearInterval(interval)
+  }, [patientId, isOpen, fetchReadings, fetchAlerts])
+
+  const latest = readings[0] ?? null
+  const waveformData = (latest?.ecg_samples ?? []).map((mv, index) => ({ index, mv: Number(mv) }))
+  const activeAlerts = alerts.filter((a) => !a.acknowledged)
+
+  const handleAddRecord = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!patientId) return
+    if (!recordForm.title.trim()) {
+      toast.error("Record title is required")
+      return
+    }
 
+    setSavingRecord(true)
     try {
-      const response = await fetch(`/api/patients/${patientId}/heart-data`, {
+      const response = await fetch(`/api/patients/${patientId}/records`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          age: Number.parseInt(formData.age),
-          sex: formData.sex,
-          chest_pain_type: Number.parseInt(formData.chest_pain_type),
-          resting_bp: Number.parseInt(formData.resting_bp),
-          cholesterol: Number.parseInt(formData.cholesterol),
-          fasting_bs: Number.parseInt(formData.fasting_bs),
-          resting_ecg: Number.parseInt(formData.resting_ecg),
-          max_hr: Number.parseInt(formData.max_hr),
-          exercise_angina: Number.parseInt(formData.exercise_angina),
-          oldpeak: Number.parseFloat(formData.oldpeak),
-          st_slope: Number.parseInt(formData.st_slope),
-          target: Number.parseInt(formData.target),
-        }),
+        body: JSON.stringify(recordForm),
       })
-
-      if (response.ok) {
-        toast.success("Success", {
-          description: "Heart data added successfully",
-        })
-        setShowAddForm(false)
-        setFormData({
-          age: "",
-          sex: "",
-          chest_pain_type: "",
-          resting_bp: "",
-          cholesterol: "",
-          fasting_bs: "",
-          resting_ecg: "",
-          max_hr: "",
-          exercise_angina: "",
-          oldpeak: "",
-          st_slope: "",
-          target: "",
-        })
-        fetchHeartData()
-        onDataAdded()
-      } else {
-        throw new Error("Failed to add heart data")
-      }
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "Failed to add record")
+      toast.success("Record added")
+      setRecordForm(EMPTY_RECORD)
+      fetchRecords()
+      onDataChanged?.()
     } catch (error) {
-      console.error("Error adding heart data:", error)
-      toast.error("Error", {
-        description: "Failed to add heart data",
-      })
+      console.error("Error adding record:", error)
+      toast.error("Error", { description: error instanceof Error ? error.message : "Failed to add record" })
+    } finally {
+      setSavingRecord(false)
     }
   }
 
-  const getChestPainType = (type: number) => {
-    const types = ["Typical Angina", "Atypical Angina", "Non-Anginal Pain", "Asymptomatic"]
-    return types[type] || "Unknown"
-  }
-
-  const getRestingECG = (ecg: number) => {
-    const types = ["Normal", "ST-T Wave Abnormality", "Left Ventricular Hypertrophy"]
-    return types[ecg] || "Unknown"
-  }
-
-  const getSTSlope = (slope: number) => {
-    const types = ["Upsloping", "Flat", "Downsloping"]
-    return types[slope] || "Unknown"
+  const acknowledgeAlert = async (alertId: number) => {
+    try {
+      const response = await fetch(`/api/alerts/${alertId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acknowledged: true }),
+      })
+      if (!response.ok) throw new Error("Failed to acknowledge alert")
+      toast.success("Alert acknowledged")
+      fetchAlerts()
+      onDataChanged?.()
+    } catch (error) {
+      console.error("Error acknowledging alert:", error)
+      toast.error("Error", { description: "Failed to acknowledge alert" })
+    }
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh]">
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-5xl max-h-[92vh] overflow-hidden flex flex-col">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle className="flex flex-wrap items-center gap-2">
             <Heart className="h-5 w-5 text-red-500" />
-            Patient #{patientId} - Medical Records
+            {patient ? `${patient.full_name} (Patient #${patient.patient_id})` : `Patient #${patientId}`}
+            {activeAlerts.length > 0 && (
+              <Badge variant="destructive">
+                <AlertTriangle className="h-3 w-3" />
+                {activeAlerts.length} active alert{activeAlerts.length === 1 ? "" : "s"}
+              </Badge>
+            )}
+            {patient?.device_id ? <Badge variant="outline">Device {patient.device_id}</Badge> : null}
           </DialogTitle>
-          <DialogDescription>View and manage patient heart data records</DialogDescription>
+          <DialogDescription>Live ECG and vital signs from the IoT device, clinical records, and alerts.</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="records" className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="records">Medical Records ({heartData.length})</TabsTrigger>
-            <TabsTrigger value="add">Add New Record</TabsTrigger>
+        <Tabs defaultValue="live" className="w-full flex-1 overflow-hidden flex flex-col">
+          <TabsList className="grid w-full grid-cols-4">
+            <TabsTrigger value="live">Live Vitals</TabsTrigger>
+            <TabsTrigger value="records">Clinical Records ({records.length})</TabsTrigger>
+            <TabsTrigger value="alerts">Alerts ({activeAlerts.length})</TabsTrigger>
+            <TabsTrigger value="profile">Patient Info</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="records" className="space-y-4">
-            <ScrollArea className="h-[500px] pr-4">
-              {loading ? (
-                <div className="flex items-center justify-center h-32">
-                  <div className="text-center">
-                    <Activity className="h-8 w-8 animate-pulse text-blue-500 mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">Loading records...</p>
-                  </div>
+          {/* ===== Live Vitals ===== */}
+          <TabsContent value="live" className="flex-1 overflow-hidden">
+            <ScrollArea className="h-[62vh] pr-3">
+              {loading && !latest ? (
+                <div className="flex items-center justify-center h-40">
+                  <Activity className="h-8 w-8 animate-pulse text-red-500" />
                 </div>
-              ) : heartData.length === 0 ? (
-                <div className="text-center py-8">
+              ) : !latest ? (
+                <div className="text-center py-16">
                   <Heart className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <p className="text-muted-foreground">No medical records found for this patient.</p>
-                  <Button className="mt-4" onClick={() => setShowAddForm(true)}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add First Record
-                  </Button>
+                  <p className="text-muted-foreground">No device readings yet.</p>
+                  <p className="text-sm text-muted-foreground mt-2">
+                    Link an IoT device to this patient in the Devices tab, then send data to POST /api/ingest.
+                  </p>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  {heartData.map((record) => (
-                    <Card key={record.record_id}>
-                      <CardHeader>
-                        <CardTitle className="flex items-center justify-between">
-                          <span>Record #{record.record_id}</span>
-                          <div className="flex items-center gap-2">
-                            <Badge variant={record.target === 1 ? "destructive" : "secondary"}>
-                              {record.target === 1 ? "Heart Disease" : "Normal"}
-                            </Badge>
-                            <Badge variant="outline">
-                              <Calendar className="h-3 w-3 mr-1" />
-                              {new Date(record.created_at).toLocaleDateString()}
-                            </Badge>
-                          </div>
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
-                          <div>
-                            <span className="font-medium">Age:</span> {record.age}
-                          </div>
-                          <div>
-                            <span className="font-medium">Sex:</span> {record.sex === "M" ? "Male" : "Female"}
-                          </div>
-                          <div>
-                            <span className="font-medium">Chest Pain:</span> {getChestPainType(record.chest_pain_type)}
-                          </div>
-                          <div>
-                            <span className="font-medium">Resting BP:</span> {record.resting_bp} mmHg
-                          </div>
-                          <div>
-                            <span className="font-medium">Cholesterol:</span> {record.cholesterol} mg/dl
-                          </div>
-                          <div>
-                            <span className="font-medium">Max HR:</span> {record.max_hr} bpm
-                          </div>
-                          <div>
-                            <span className="font-medium">Fasting BS:</span>{" "}
-                            {record.fasting_bs ? ">120 mg/dl" : "≤120 mg/dl"}
-                          </div>
-                          <div>
-                            <span className="font-medium">Resting ECG:</span> {getRestingECG(record.resting_ecg)}
-                          </div>
-                          <div>
-                            <span className="font-medium">Exercise Angina:</span>{" "}
-                            {record.exercise_angina ? "Yes" : "No"}
-                          </div>
-                          <div>
-                            <span className="font-medium">Oldpeak:</span> {record.oldpeak}
-                          </div>
-                          <div>
-                            <span className="font-medium">ST Slope:</span> {getSTSlope(record.st_slope)}
-                          </div>
+                <div className="space-y-4 py-2">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <span>Last reading: {formatDateTime(latest.recorded_at)}</span>
+                    <span>· Device: {latest.device_id}</span>
+                  </div>
+
+                  {(latest.leads_off || !latest.finger_detected) && (
+                    <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                      {latest.leads_off && <p>Chest electrodes are detached. Ask staff to reattach the leads.</p>}
+                      {!latest.finger_detected && <p>SpO2 finger sensor does not detect a finger.</p>}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                    <VitalTile label="Heart Rate" value={formatNumber(latest.heart_rate_bpm, 0, " bpm")} hint="Edge R-peak (Pan-Tompkins)" />
+                    <VitalTile label="RR Interval" value={formatNumber(latest.rr_interval_ms, 0, " ms")} />
+                    <VitalTile label="SpO2" value={formatNumber(latest.spo2, 1, " %")} />
+                    <VitalTile label="Pulse Rate" value={formatNumber(latest.pulse_rate_bpm, 0, " bpm")} hint="Optical sensor" />
+                    <VitalTile label="Perfusion Index" value={formatNumber(latest.perfusion_index, 2, " %")} />
+                    <VitalTile label="Rhythm" value={latest.rhythm_class || "—"} />
+                    <VitalTile label="Signal Quality (SQI)" value={formatNumber(latest.signal_quality_index, 0, " %")} />
+                    <VitalTile
+                      label="Electrodes / Finger"
+                      value={`${latest.leads_off ? "Leads off" : "Leads attached"} / ${latest.finger_detected ? "Finger OK" : "No finger"}`}
+                    />
+                  </div>
+
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="flex items-center justify-between text-base">
+                        <span>ECG Waveform</span>
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {waveformData.length}-point window · {latest.ecg_unit || "mV"} · sampled at {latest.ecg_sample_rate_hz || 250} Hz
+                        </span>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      {waveformData.length > 0 ? (
+                        <div className="h-56 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={waveformData} margin={{ top: 5, right: 10, left: -15, bottom: 5 }}>
+                              <CartesianGrid strokeDasharray="3 3" />
+                              <XAxis dataKey="index" tick={{ fontSize: 11 }} />
+                              <YAxis tick={{ fontSize: 11 }} />
+                              <Tooltip
+                                formatter={(value) => [`${Number(value).toFixed(3)} ${latest.ecg_unit || "mV"}`, "Voltage"]}
+                                labelFormatter={(label) => `Point ${label}`}
+                              />
+                              <Line type="monotone" dataKey="mv" stroke="#dc2626" strokeWidth={2} dot={false} isAnimationActive={false} />
+                            </LineChart>
+                          </ResponsiveContainer>
                         </div>
-                      </CardContent>
-                    </Card>
-                  ))}
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No ECG waveform stored for this reading.</p>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">Recent Readings</CardTitle>
+                    </CardHeader>
+                    <CardContent className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b text-left text-muted-foreground">
+                            <th className="py-2 pr-4 font-medium">Time</th>
+                            <th className="py-2 pr-4 font-medium">HR (bpm)</th>
+                            <th className="py-2 pr-4 font-medium">RR (ms)</th>
+                            <th className="py-2 pr-4 font-medium">SpO2 (%)</th>
+                            <th className="py-2 pr-4 font-medium">Rhythm</th>
+                            <th className="py-2 pr-4 font-medium">SQI (%)</th>
+                            <th className="py-2 font-medium">Leads</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {readings.slice(0, 10).map((reading) => (
+                            <tr key={reading.reading_id} className="border-b last:border-0">
+                              <td className="py-2 pr-4 whitespace-nowrap">{formatTime(reading.recorded_at)}</td>
+                              <td className="py-2 pr-4">{formatNumber(reading.heart_rate_bpm, 0)}</td>
+                              <td className="py-2 pr-4">{formatNumber(reading.rr_interval_ms, 0)}</td>
+                              <td className="py-2 pr-4">{formatNumber(reading.spo2, 1)}</td>
+                              <td className="py-2 pr-4">{reading.rhythm_class || "—"}</td>
+                              <td className="py-2 pr-4">{formatNumber(reading.signal_quality_index, 0)}</td>
+                              <td className="py-2">{reading.leads_off ? "Off" : "Attached"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </CardContent>
+                  </Card>
                 </div>
               )}
             </ScrollArea>
           </TabsContent>
 
-          <TabsContent value="add" className="space-y-4">
-            <ScrollArea className="h-[500px] pr-4">
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="age">Age</Label>
-                    <Input
-                      id="age"
-                      type="number"
-                      value={formData.age}
-                      onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                      required
-                      min="1"
-                      max="120"
-                    />
-                  </div>
+          {/* ===== Clinical Records ===== */}
+          <TabsContent value="records" className="flex-1 overflow-hidden">
+            <ScrollArea className="h-[62vh] pr-3">
+              <div className="space-y-6 py-2">
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Plus className="h-4 w-4" />
+                      Add Clinical Record
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleAddRecord} className="space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="doctor_name">Doctor Name</Label>
+                          <Input
+                            id="doctor_name"
+                            value={recordForm.doctor_name}
+                            onChange={(e) => setRecordForm({ ...recordForm, doctor_name: e.target.value })}
+                            placeholder="Dr. Name"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="record_type">Record Type</Label>
+                          <Select
+                            value={recordForm.record_type}
+                            onValueChange={(value) => setRecordForm({ ...recordForm, record_type: value })}
+                          >
+                            <SelectTrigger id="record_type">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="note">Note</SelectItem>
+                              <SelectItem value="diagnosis">Diagnosis</SelectItem>
+                              <SelectItem value="prescription">Prescription</SelectItem>
+                              <SelectItem value="observation">Observation</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="record_title">Title *</Label>
+                          <Input
+                            id="record_title"
+                            value={recordForm.title}
+                            onChange={(e) => setRecordForm({ ...recordForm, title: e.target.value })}
+                            placeholder="Short title"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="record_notes">Notes</Label>
+                        <textarea
+                          id="record_notes"
+                          rows={3}
+                          value={recordForm.notes}
+                          onChange={(e) => setRecordForm({ ...recordForm, notes: e.target.value })}
+                          placeholder="Clinical notes, complaints, treatment plan..."
+                          className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                        />
+                      </div>
+                      <div className="flex justify-end">
+                        <Button type="submit" disabled={savingRecord}>
+                          {savingRecord ? "Saving..." : "Add Record"}
+                        </Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="sex">Sex</Label>
-                    <Select value={formData.sex} onValueChange={(value) => setFormData({ ...formData, sex: value })}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select sex" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="M">Male</SelectItem>
-                        <SelectItem value="F">Female</SelectItem>
-                      </SelectContent>
-                    </Select>
+                {records.length === 0 ? (
+                  <div className="text-center py-10">
+                    <FileText className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
+                    <p className="text-muted-foreground">No clinical records for this patient yet.</p>
                   </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="chest_pain_type">Chest Pain Type</Label>
-                    <Select
-                      value={formData.chest_pain_type}
-                      onValueChange={(value) => setFormData({ ...formData, chest_pain_type: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0">Typical Angina</SelectItem>
-                        <SelectItem value="1">Atypical Angina</SelectItem>
-                        <SelectItem value="2">Non-Anginal Pain</SelectItem>
-                        <SelectItem value="3">Asymptomatic</SelectItem>
-                      </SelectContent>
-                    </Select>
+                ) : (
+                  <div className="space-y-3">
+                    {records.map((record) => (
+                      <Card key={record.record_id}>
+                        <CardHeader className="pb-2">
+                          <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+                            <span>{record.title}</span>
+                            <span className="flex items-center gap-2">
+                              <Badge variant="outline">{record.record_type}</Badge>
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {formatDateTime(record.created_at)}
+                              </span>
+                            </span>
+                          </CardTitle>
+                          {record.doctor_name ? (
+                            <p className="text-xs text-muted-foreground">{record.doctor_name}</p>
+                          ) : null}
+                        </CardHeader>
+                        {record.notes ? (
+                          <CardContent>
+                            <p className="text-sm whitespace-pre-wrap">{record.notes}</p>
+                          </CardContent>
+                        ) : null}
+                      </Card>
+                    ))}
                   </div>
+                )}
+              </div>
+            </ScrollArea>
+          </TabsContent>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="resting_bp">Resting Blood Pressure (mmHg)</Label>
-                    <Input
-                      id="resting_bp"
-                      type="number"
-                      value={formData.resting_bp}
-                      onChange={(e) => setFormData({ ...formData, resting_bp: e.target.value })}
-                      required
-                      min="80"
-                      max="200"
-                    />
+          {/* ===== Alerts ===== */}
+          <TabsContent value="alerts" className="flex-1 overflow-hidden">
+            <ScrollArea className="h-[62vh] pr-3">
+              <div className="space-y-3 py-2">
+                {alerts.length === 0 ? (
+                  <div className="text-center py-16">
+                    <CheckCircle className="h-10 w-10 text-green-500 mx-auto mb-3" />
+                    <p className="text-muted-foreground">No alerts for this patient.</p>
                   </div>
+                ) : (
+                  alerts.map((alert) => (
+                    <Card key={alert.alert_id} className={!alert.acknowledged && alert.severity === "high" ? "border-red-300 bg-red-50/40" : ""}>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+                          <span>{alert.message}</span>
+                          <Badge variant={severityVariant(alert.severity)}>{alert.severity}</Badge>
+                        </CardTitle>
+                        <p className="text-xs text-muted-foreground">
+                          {formatDateTime(alert.created_at)} · {alert.alert_type.replace(/_/g, " ")}
+                        </p>
+                      </CardHeader>
+                      {!alert.acknowledged && (
+                        <CardContent className="flex justify-end">
+                          <Button size="sm" variant="outline" onClick={() => acknowledgeAlert(alert.alert_id)}>
+                            <CheckCircle className="h-4 w-4 mr-1" />
+                            Acknowledge
+                          </Button>
+                        </CardContent>
+                      )}
+                    </Card>
+                  ))
+                )}
+              </div>
+            </ScrollArea>
+          </TabsContent>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="cholesterol">Cholesterol (mg/dl)</Label>
-                    <Input
-                      id="cholesterol"
-                      type="number"
-                      value={formData.cholesterol}
-                      onChange={(e) => setFormData({ ...formData, cholesterol: e.target.value })}
-                      required
-                      min="100"
-                      max="600"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="fasting_bs">Fasting Blood Sugar</Label>
-                    <Select
-                      value={formData.fasting_bs}
-                      onValueChange={(value) => setFormData({ ...formData, fasting_bs: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select level" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0">&lt;=120 mg/dl</SelectItem>
-                        <SelectItem value="1">&gt;120 mg/dl</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="resting_ecg">Resting ECG</Label>
-                    <Select
-                      value={formData.resting_ecg}
-                      onValueChange={(value) => setFormData({ ...formData, resting_ecg: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select result" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0">Normal</SelectItem>
-                        <SelectItem value="1">ST-T Wave Abnormality</SelectItem>
-                        <SelectItem value="2">Left Ventricular Hypertrophy</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="max_hr">Maximum Heart Rate (bpm)</Label>
-                    <Input
-                      id="max_hr"
-                      type="number"
-                      value={formData.max_hr}
-                      onChange={(e) => setFormData({ ...formData, max_hr: e.target.value })}
-                      required
-                      min="60"
-                      max="220"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="exercise_angina">Exercise Induced Angina</Label>
-                    <Select
-                      value={formData.exercise_angina}
-                      onValueChange={(value) => setFormData({ ...formData, exercise_angina: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select option" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0">No</SelectItem>
-                        <SelectItem value="1">Yes</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="oldpeak">Oldpeak (ST Depression)</Label>
-                    <Input
-                      id="oldpeak"
-                      type="number"
-                      step="0.1"
-                      value={formData.oldpeak}
-                      onChange={(e) => setFormData({ ...formData, oldpeak: e.target.value })}
-                      required
-                      min="0"
-                      max="10"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="st_slope">ST Slope</Label>
-                    <Select
-                      value={formData.st_slope}
-                      onValueChange={(value) => setFormData({ ...formData, st_slope: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select slope" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0">Upsloping</SelectItem>
-                        <SelectItem value="1">Flat</SelectItem>
-                        <SelectItem value="2">Downsloping</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="target">Heart Disease Diagnosis</Label>
-                    <Select
-                      value={formData.target}
-                      onValueChange={(value) => setFormData({ ...formData, target: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select diagnosis" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0">No Heart Disease</SelectItem>
-                        <SelectItem value="1">Heart Disease Present</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="flex justify-end space-x-2 pt-4">
-                  <Button type="button" variant="outline" onClick={() => setShowAddForm(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit">Add Heart Data Record</Button>
-                </div>
-              </form>
+          {/* ===== Profile ===== */}
+          <TabsContent value="profile" className="flex-1 overflow-hidden">
+            <ScrollArea className="h-[62vh] pr-3">
+              <div className="py-2">
+                {patient ? (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">Patient Information</CardTitle>
+                    </CardHeader>
+                    <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                      <div>
+                        <span className="font-medium">Full Name:</span> {patient.full_name}
+                      </div>
+                      <div>
+                        <span className="font-medium">Patient ID:</span> #{patient.patient_id}
+                      </div>
+                      <div>
+                        <span className="font-medium">Age:</span> {patient.age ?? "—"}
+                      </div>
+                      <div>
+                        <span className="font-medium">Gender:</span> {patient.gender ?? "—"}
+                      </div>
+                      <div>
+                        <span className="font-medium">Phone:</span> {patient.phone ?? "—"}
+                      </div>
+                      <div>
+                        <span className="font-medium">Blood Group:</span> {patient.blood_group ?? "—"}
+                      </div>
+                      <div>
+                        <span className="font-medium">Address:</span> {patient.address ?? "—"}
+                      </div>
+                      <div>
+                        <span className="font-medium">Registered:</span> {formatDateTime(patient.created_at)}
+                      </div>
+                      <div className="md:col-span-2">
+                        <span className="font-medium">Medical Notes:</span>{" "}
+                        <span className="whitespace-pre-wrap">{patient.medical_notes || "—"}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Loading patient information...</p>
+                )}
+              </div>
             </ScrollArea>
           </TabsContent>
         </Tabs>

@@ -1,118 +1,83 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
-import { AlertTriangle, Heart, Users, Activity, Search, Eye, Plus } from "lucide-react"
+import { AlertTriangle, Heart, Users, Search, Eye, Plus, Cpu, Wifi } from "lucide-react"
+import { Toaster } from "@/components/ui/sonner"
 import { PatientDetailsModal } from "@/components/patient-details-modal"
-import { VitalsDashboard } from "@/components/vitals-dashboard"
-import { AnomalyMonitor } from "@/components/anomaly-monitor"
+import { AddPatientDialog } from "@/components/add-patient-dialog"
+import { AlertsPanel } from "@/components/alerts-panel"
+import { DevicesPanel } from "@/components/devices-panel"
 import { AlertSystem } from "@/components/alert-system"
-import { Toaster } from "sonner"
-import type { AnomalyAlert } from "@/lib/type"
+import type { AlertItem, Device, Patient } from "@/lib/type"
+import { formatDateTime } from "@/lib/format"
 
-interface Patient {
-  patient_id: number
-  created_at: string
-  record_count: number
-  last_record_date: string
-}
-
-export default function MedicalDashboard() {
+export default function PatientManagementSystem() {
   const [patients, setPatients] = useState<Patient[]>([])
-  const [filteredPatients, setFilteredPatients] = useState<Patient[]>([])
-  const [anomalies, setAnomalies] = useState<AnomalyAlert[]>([])
+  const [alerts, setAlerts] = useState<AlertItem[]>([])
+  const [devices, setDevices] = useState<Device[]>([])
   const [loading, setLoading] = useState(true)
-  const [newAnomalies, setNewAnomalies] = useState<AnomalyAlert[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null)
   const [isPatientModalOpen, setIsPatientModalOpen] = useState(false)
+  const [isAddPatientOpen, setIsAddPatientOpen] = useState(false)
 
-  useEffect(() => {
-    fetchPatients()
-    fetchAnomalies()
-
-    // Poll for new anomalies every 30 seconds
-    const interval = setInterval(checkForNewAnomalies, 30000)
-    return () => clearInterval(interval)
-  }, [])
-
-  useEffect(() => {
-    // Filter patients based on search term
-    const filtered = patients.filter(
-      (patient) =>
-        patient.patient_id.toString().includes(searchTerm) ||
-        new Date(patient.created_at).toLocaleDateString().includes(searchTerm),
-    )
-    setFilteredPatients(filtered)
-  }, [patients, searchTerm])
-
-  const fetchPatients = async () => {
+  const fetchPatients = useCallback(async () => {
     try {
       const response = await fetch("/api/patients")
-      const data = await response.json()
-      setPatients(data)
+      if (!response.ok) return
+      setPatients(await response.json())
     } catch (error) {
       console.error("Error fetching patients:", error)
     }
-  }
+  }, [])
 
-  const fetchAnomalies = async () => {
+  const fetchAlerts = useCallback(async () => {
     try {
-      const response = await fetch("/api/anomalies?limit=20")
-      const data = await response.json()
-      setAnomalies(data)
-      setLoading(false)
+      const response = await fetch("/api/alerts?limit=100")
+      if (!response.ok) return
+      setAlerts(await response.json())
     } catch (error) {
-      console.error("Error fetching anomalies:", error)
-      setLoading(false)
+      console.error("Error fetching alerts:", error)
     }
-  }
+  }, [])
 
-  const checkForNewAnomalies = async () => {
+  const fetchDevices = useCallback(async () => {
     try {
-      const response = await fetch("/api/anomalies?status=new&limit=10")
-      const data = await response.json()
-
-      // Check if there are new anomalies since last check
-      const newAlerts = data.filter(
-        (anomaly: AnomalyAlert) => !anomalies.some((existing) => existing.alert_id === anomaly.alert_id),
-      )
-
-      if (newAlerts.length > 0) {
-        setNewAnomalies(newAlerts)
-        // Refresh the full anomalies list
-        fetchAnomalies()
-      }
+      const response = await fetch("/api/devices")
+      if (!response.ok) return
+      setDevices(await response.json())
     } catch (error) {
-      console.error("Error checking for new anomalies:", error)
+      console.error("Error fetching devices:", error)
     }
-  }
+  }, [])
 
-  const handleNewAnomalies = (anomalies: AnomalyAlert[]) => {
-    setNewAnomalies((prev) => [...anomalies, ...prev])
-    fetchAnomalies() // Refresh the main anomaly list
-  }
+  const fetchAll = useCallback(async () => {
+    await Promise.all([fetchPatients(), fetchAlerts(), fetchDevices()])
+  }, [fetchPatients, fetchAlerts, fetchDevices])
 
-  const createNewPatient = async () => {
-    try {
-      const response = await fetch("/api/patients", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      })
+  useEffect(() => {
+    fetchAll().finally(() => setLoading(false))
+    const interval = setInterval(fetchAll, 15000)
+    return () => clearInterval(interval)
+  }, [fetchAll])
 
-      if (response.ok) {
-        fetchPatients() // Refresh the list
-      }
-    } catch (error) {
-      console.error("Error creating patient:", error)
-    }
-  }
+  const filteredPatients = patients.filter((patient) => {
+    const term = searchTerm.trim().toLowerCase()
+    if (!term) return true
+    return (
+      patient.full_name.toLowerCase().includes(term) ||
+      String(patient.patient_id).includes(term) ||
+      (patient.phone || "").toLowerCase().includes(term)
+    )
+  })
+
+  const activeAlerts = alerts.filter((alert) => !alert.acknowledged)
+  const onlineDevices = devices.filter((device) => device.status === "online")
 
   const openPatientDetails = (patientId: number) => {
     setSelectedPatientId(patientId)
@@ -122,30 +87,7 @@ export default function MedicalDashboard() {
   const closePatientDetails = () => {
     setIsPatientModalOpen(false)
     setSelectedPatientId(null)
-  }
-
-  const handlePatientDataAdded = () => {
-    fetchPatients() // Refresh patient list to update record counts
-  }
-
-  const getSeverityColor = (severity: string) => {
-    switch (severity) {
-      case "high":
-        return "destructive"
-      case "medium":
-        return "default"
-      case "low":
-        return "secondary"
-      default:
-        return "outline"
-    }
-  }
-
-  const getModelIcon = (modelName: string) => {
-    if (modelName.includes("Isolation")) return "🌲"
-    if (modelName.includes("Autoencoder")) return "🧠"
-    if (modelName.includes("XGBoost")) return "⚡"
-    return "🤖"
+    fetchAll()
   }
 
   if (loading) {
@@ -153,7 +95,7 @@ export default function MedicalDashboard() {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <Heart className="h-8 w-8 animate-pulse text-red-500 mx-auto mb-4" />
-          <p className="text-gray-600">Loading medical dashboard...</p>
+          <p className="text-gray-600">Loading patient management system...</p>
         </div>
       </div>
     )
@@ -166,28 +108,27 @@ export default function MedicalDashboard() {
         <div className="mb-8">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
-              <h1 className="text-3xl font-bold text-gray-900 mb-2">AI Health Monitoring Dashboard</h1>
-              <p className="text-gray-600">Monitor patient vitals and AI-detected anomalies</p>
+              <h1 className="text-3xl font-bold text-gray-900 mb-2">Patient Management System</h1>
+              <p className="text-gray-600">Manage patients, live ECG/SpO2 device data, clinical records, and alerts</p>
             </div>
-            {/* Added real-time alert system to header */}
-            <AlertSystem onNewAnomalies={handleNewAnomalies} />
+            <AlertSystem onNewAlerts={fetchAll} />
           </div>
         </div>
 
-        {/* New Anomaly Alerts */}
-        {newAnomalies.length > 0 && (
-          <Alert className="mb-6 border-red-200 bg-red-50">
-            <AlertTriangle className="h-4 w-4 text-red-600" />
-            <AlertDescription className="text-red-800">
+        {/* Active alert banner */}
+        {activeAlerts.length > 0 && (
+          <div className="mb-6 rounded-md border border-red-200 bg-red-50 p-4 flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-red-600 mt-0.5" />
+            <div className="text-sm text-red-800">
               <strong>
-                {newAnomalies.length} new anomal{newAnomalies.length === 1 ? "y" : "ies"} detected!
+                {activeAlerts.length} active alert{activeAlerts.length === 1 ? "" : "s"}.
               </strong>{" "}
-              Check the Anomaly Monitor tab for details.
-            </AlertDescription>
-          </Alert>
+              Open the Alerts tab to review and acknowledge them.
+            </div>
+          </div>
         )}
 
-        {/* Stats Cards */}
+        {/* Stats */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -201,36 +142,36 @@ export default function MedicalDashboard() {
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Active Anomalies</CardTitle>
+              <CardTitle className="text-sm font-medium">Active Alerts</CardTitle>
               <AlertTriangle className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold text-red-600">
-                {anomalies.filter((a) => a.status === "new").length}
-              </div>
+              <div className="text-2xl font-bold text-red-600">{activeAlerts.length}</div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">AI Models Active</CardTitle>
-              <Activity className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-sm font-medium">Devices Online</CardTitle>
+              <Wifi className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">3</div>
-              <p className="text-xs text-muted-foreground">Isolation Forest, Autoencoder, XGBoost</p>
+              <div className="text-2xl font-bold">
+                {onlineDevices.length} <span className="text-base font-normal text-muted-foreground">/ {devices.length}</span>
+              </div>
             </CardContent>
           </Card>
         </div>
 
-        {/* Main Content Tabs */}
+        {/* Main tabs */}
         <Tabs defaultValue="patients" className="space-y-6">
           <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="patients">Patient Management</TabsTrigger>
-            <TabsTrigger value="vitals">Vitals Dashboard</TabsTrigger>
-            <TabsTrigger value="anomalies">Anomaly Monitor</TabsTrigger>
+            <TabsTrigger value="patients">Patients</TabsTrigger>
+            <TabsTrigger value="alerts">Alerts ({activeAlerts.length})</TabsTrigger>
+            <TabsTrigger value="devices">Devices ({devices.length})</TabsTrigger>
           </TabsList>
 
+          {/* ===== Patients ===== */}
           <TabsContent value="patients" className="space-y-6">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <h2 className="text-xl font-semibold">Patient Records</h2>
@@ -238,13 +179,13 @@ export default function MedicalDashboard() {
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
                   <Input
-                    placeholder="Search patients..."
+                    placeholder="Search by name, ID, phone..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="pl-10 w-full sm:w-64"
                   />
                 </div>
-                <Button onClick={createNewPatient}>
+                <Button onClick={() => setIsAddPatientOpen(true)}>
                   <Plus className="h-4 w-4 mr-2" />
                   Add New Patient
                 </Button>
@@ -257,10 +198,10 @@ export default function MedicalDashboard() {
                   <CardContent className="flex flex-col items-center justify-center py-12">
                     <Users className="h-12 w-12 text-muted-foreground mb-4" />
                     <p className="text-muted-foreground text-center">
-                      {searchTerm ? "No patients found matching your search." : "No patients registered yet."}
+                      {searchTerm ? "No patients match your search." : "No patients registered yet."}
                     </p>
                     {!searchTerm && (
-                      <Button className="mt-4" onClick={createNewPatient}>
+                      <Button className="mt-4" onClick={() => setIsAddPatientOpen(true)}>
                         <Plus className="h-4 w-4 mr-2" />
                         Add First Patient
                       </Button>
@@ -271,10 +212,23 @@ export default function MedicalDashboard() {
                 filteredPatients.map((patient) => (
                   <Card key={patient.patient_id} className="hover:shadow-md transition-shadow">
                     <CardHeader>
-                      <CardTitle className="flex items-center justify-between">
-                        <span>Patient #{patient.patient_id}</span>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline">{patient.record_count} records</Badge>
+                      <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          {patient.full_name}{" "}
+                          <span className="text-base font-normal text-muted-foreground">#{patient.patient_id}</span>
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {patient.active_alerts ? (
+                            <Badge variant="destructive">{patient.active_alerts} active alert{patient.active_alerts === 1 ? "" : "s"}</Badge>
+                          ) : null}
+                          {patient.device_id ? (
+                            <Badge variant="outline">
+                              <Cpu className="h-3 w-3" />
+                              {patient.device_id}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline">No device</Badge>
+                          )}
                           <Button size="sm" variant="outline" onClick={() => openPatientDetails(patient.patient_id)}>
                             <Eye className="h-4 w-4 mr-2" />
                             View Details
@@ -282,12 +236,19 @@ export default function MedicalDashboard() {
                         </div>
                       </CardTitle>
                       <CardDescription>
-                        Created: {new Date(patient.created_at).toLocaleDateString()}
-                        {patient.last_record_date && (
-                          <span className="ml-4">
-                            Last Record: {new Date(patient.last_record_date).toLocaleDateString()}
-                          </span>
-                        )}
+                        {[
+                          patient.age !== null ? `${patient.age} years` : null,
+                          patient.gender,
+                          patient.phone,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "No demographic details"}
+                        {" · "}
+                        {patient.reading_count ? `${patient.reading_count} readings` : "No readings"}
+                        {" · "}
+                        {patient.last_reading_at
+                          ? `Last reading: ${formatDateTime(patient.last_reading_at)}`
+                          : `Registered: ${formatDateTime(patient.created_at)}`}
                       </CardDescription>
                     </CardHeader>
                   </Card>
@@ -296,24 +257,26 @@ export default function MedicalDashboard() {
             </div>
           </TabsContent>
 
-          <TabsContent value="vitals" className="space-y-6">
-            <VitalsDashboard />
+          {/* ===== Alerts ===== */}
+          <TabsContent value="alerts" className="space-y-6">
+            <AlertsPanel alerts={alerts} onRefresh={fetchAll} />
           </TabsContent>
 
-          <TabsContent value="anomalies" className="space-y-6">
-            <AnomalyMonitor />
+          {/* ===== Devices ===== */}
+          <TabsContent value="devices" className="space-y-6">
+            <DevicesPanel devices={devices} patients={patients} onRefresh={fetchAll} />
           </TabsContent>
         </Tabs>
 
-        {/* Patient Details Modal */}
+        <AddPatientDialog open={isAddPatientOpen} onOpenChange={setIsAddPatientOpen} onCreated={fetchAll} />
+
         <PatientDetailsModal
           patientId={selectedPatientId}
           isOpen={isPatientModalOpen}
           onClose={closePatientDetails}
-          onDataAdded={handlePatientDataAdded}
+          onDataChanged={fetchAll}
         />
 
-        {/* Toast notifications */}
         <Toaster />
       </div>
     </div>

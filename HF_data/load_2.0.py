@@ -1,13 +1,17 @@
+import os
 import pandas as pd
 import mysql.connector
 from mysql.connector import Error
 
 # ====== CONFIGURATION ======
+# Set these in your environment (see .env.example). Do not hard-code passwords.
 CSV_FILE_PATH = "./HF_data/Pak_Fais_HeartData.csv"
-DB_HOST = "localhost"
-DB_USER = "root"
-DB_PASSWORD = "405658"
-DB_NAME = "ai_health_prototype_2"
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_USER = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD")
+DB_NAME = os.getenv("DB_NAME", "ai_health_prototype_2")
+if not DB_PASSWORD:
+    raise SystemExit("DB_PASSWORD is not set. Export it or load .env before running this script.")
 
 # ====== STEP 1: Read CSV ======
 df = pd.read_csv(CSV_FILE_PATH)
