@@ -854,6 +854,128 @@ p {
   }
 }
 
+/* Patient sensor detail */
+#cviz-patient-hint,
+#cviz-esp32-hint {
+  top: 24px;
+  bottom: auto;
+}
+
+#cviz-patient-hint .cviz-hint-text,
+#cviz-esp32-hint .cviz-hint-text {
+  white-space: normal;
+  text-align: center;
+}
+
+.cviz-sensor-panel {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(12px);
+  width: min(780px, calc(100% - 3rem));
+  max-height: 46%;
+  overflow-y: auto;
+  background: rgba(11, 14, 20, 0.94);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  border-radius: 12px;
+  padding: 1.1rem 1.5rem 1.15rem;
+  z-index: 11;
+  text-align: left;
+  backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.cviz-sensor-panel.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+.cviz-sensor-panel h4 {
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  color: var(--accent-cyan);
+  margin-bottom: 0.2rem;
+  padding-right: 1.8rem;
+}
+
+.cviz-sensor-panel .cviz-sensor-sub {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.75rem;
+}
+
+.cviz-sensor-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 1.6rem;
+}
+
+.cviz-sensor-list li {
+  position: relative;
+  break-inside: avoid;
+  padding-left: 0.9rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.cviz-sensor-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.5rem;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-cyan);
+}
+
+.cviz-sensor-close {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.7rem;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(17, 24, 39, 0.8);
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cviz-sensor-close:hover {
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+}
+
+@media (max-width: 768px) {
+  #cviz-patient-hint,
+  #cviz-esp32-hint {
+    top: 16px;
+    bottom: auto;
+  }
+
+  .cviz-sensor-panel {
+    bottom: 16px;
+    width: calc(100% - 2rem);
+    max-height: 52%;
+    padding: 0.9rem 1rem 1rem;
+  }
+
+  .cviz-sensor-list {
+    columns: 1;
+  }
+}
+
 /* Drag-mode toggle button */
 .cviz-drag-btn {
   position: absolute;

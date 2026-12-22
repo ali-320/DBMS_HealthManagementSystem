@@ -104,6 +104,43 @@
     return sp;
   }
 
+  // Small text label for the patient sensor detail view.
+  function detailLabel(text, opts) {
+    opts = opts || {};
+    var fontPx = opts.fontPx || 30;
+    var w = opts.canvasW || 760;
+    var h = opts.canvasH || 80;
+    var c = document.createElement('canvas');
+    var ctx = c.getContext('2d');
+    var scale = 2;
+    c.width = w * scale; c.height = h * scale;
+    ctx.scale(scale, scale);
+    if (opts.bg !== false) {
+      ctx.fillStyle = opts.bg || 'rgba(5,8,16,0.72)';
+      roundRect(ctx, 2, 2, w - 4, h - 4, 12);
+      ctx.fill();
+    }
+    if (opts.border) {
+      ctx.strokeStyle = opts.border;
+      ctx.lineWidth = 2;
+      roundRect(ctx, 2, 2, w - 4, h - 4, 12);
+      ctx.stroke();
+    }
+    ctx.fillStyle = opts.color || '#E5E7EB';
+    ctx.font = (opts.weight || 'bold') + ' ' + fontPx + 'px monospace';
+    ctx.textAlign = opts.align || 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, opts.align === 'left' ? 18 : w / 2, h / 2 + 2);
+    var tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    var sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
+    );
+    sp.scale.set(opts.scaleX || 3.2, opts.scaleY || 0.42, 1);
+    sp.renderOrder = 999;
+    return sp;
+  }
+
   function wireBox(w, h, d, mat) {
     var g = new THREE.Group();
     var b = new THREE.BoxGeometry(w, h, d);
@@ -362,6 +399,10 @@
     var patient = stickman(M.cyanWire, M.blueWire);
     patient.name = 'patient';
     patient.position.set(-2, 0, 0);
+    var patientHit = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 8), M.hit);
+    patientHit.position.set(0, 1.0, 0);
+    patientHit.name = 'patient-hit';
+    patient.add(patientHit);
     sc.add(patient);
     sc.add(labelSpriteSmall('PATIENT', '#22C55E', 70).translateX(-2).translateY(3.2));
 
@@ -370,7 +411,7 @@
     var sensorDefs = [
       { name: 'ecg',  label: 'ECG \u00D7 3',     offset: 0             },
       { name: 'spo2', label: 'SpO\u2082 CLIP',   offset: Math.PI * 2/3 },
-      { name: 'nibp', label: 'NIBP STRAP',        offset: Math.PI * 4/3 },
+      
     ];
 
     // 1) ECG Electrodes
@@ -413,32 +454,14 @@
     spo2Group.add(hinge);
     sc.add(spo2Group);
 
-    // 3) NIBP Strap
-    var nibpGroup = new THREE.Group();
-    nibpGroup.name = 'nibp';
-    nibpGroup.userData = { orbit: true, radius: orbitRadius, speed: 0.25, offset: Math.PI * 4/3 };
-    var cuffGeo = new THREE.CylinderGeometry(0.7, 0.7, 0.9, 20, 1, true);
-    var cuff = new THREE.Mesh(cuffGeo, M.blueFill);
-    cuff.rotation.z = Math.PI / 2;
-    nibpGroup.add(cuff);
-    var cuffEdge = new THREE.LineSegments(new THREE.EdgesGeometry(cuffGeo), M.brightWire);
-    cuffEdge.rotation.z = Math.PI / 2;
-    nibpGroup.add(cuffEdge);
-    var tubeG = new THREE.CylinderGeometry(0.03, 0.03, 1.4, 6);
-    var tube = new THREE.LineSegments(new THREE.EdgesGeometry(tubeG), M.blueWire);
-    tube.position.set(0, -0.9, 0); tube.rotation.z = 0.3;
-    nibpGroup.add(tube);
-    sc.add(nibpGroup);
-
     // Labels for sensors
     ecgGroup.add(labelSpriteSmall('ECG \u00D7 3', '#EF4444', 70).translateY(1.1));
     spo2Group.add(labelSpriteSmall('SpO\u2082 CLIP', '#EF4444', 70).translateY(1.0));
-    nibpGroup.add(labelSpriteSmall('NIBP STRAP', '#EF4444', 70).translateY(1.4));
 
     // ── Green arrows: patient center → sensor (dynamic, updated in loop) ───
     var arrowHolder = new THREE.Group();
     arrowHolder.name = 'arrowHolder';
-    for (var ai = 0; ai < 3; ai++) {
+    for (var ai = 0; ai < 2; ai++) {
       var placeholder = new THREE.Group();
       placeholder.userData = { arrowIndex: ai };
       arrowHolder.add(placeholder);
@@ -467,6 +490,9 @@
     var usb = wireBox(0.45, 0.25, 0.2, M.cyanWire);
     usb.position.set(-1.35, 0, 0);
     esp.add(usb);
+    var espHit = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.0, 1.0), M.hit);
+    espHit.name = 'esp32-hit';
+    esp.add(espHit);
     sc.add(esp);
     sc.add(labelSpriteSmall('ESP32', '#EF4444', 70).translateX(7.7).translateY(1.8));
 
@@ -606,6 +632,218 @@
   //  INIT
   // ═══════════════════════════════════════════════════════════════════════════
 
+  function buildPatientDetail() {
+    var sc = new THREE.Group();
+    sc.name = 'patient-detail';
+
+    sc.add(gridFloor(-4.6));
+
+    var moduleW = 5.0, moduleH = 4.8, moduleY = 0.6, rowH = 0.44;
+
+    // ── SpO2 sensor (left) ──────────────────────────────────────────────────
+    var spo2 = new THREE.Group();
+    spo2.name = 'spo2-detail';
+    spo2.position.set(-5.7, moduleY, 0);
+    spo2.add(wireBox(moduleW, moduleH, 0.35, M.brightWire));
+    var spo2Back = new THREE.Mesh(
+      new THREE.PlaneGeometry(moduleW - 0.2, moduleH - 0.2),
+      new THREE.MeshBasicMaterial({ color: C.cyan, transparent: true, opacity: 0.04, side: THREE.DoubleSide })
+    );
+    spo2Back.position.z = -0.2;
+    spo2.add(spo2Back);
+    spo2.add(detailLabel('SpO\u2082 SENSOR', { color: '#22C55E', fontPx: 44, canvasW: 760, canvasH: 96, scaleX: 4.2, scaleY: 0.5, border: '#22C55E' }).translateY(1.85));
+    spo2.add(detailLabel('MAX30102  \u00B7  Pulse Oximeter', { color: '#00F0FF', fontPx: 30, canvasW: 760, canvasH: 80, scaleX: 4.0, scaleY: 0.4 }).translateY(1.38));
+    var spo2Pins = [
+      'VIN  \u2192  3.3V',
+      'GND  \u2192  GND',
+      'SDA  \u2192  GPIO8  (I\u00B2C data)',
+      'SCL  \u2192  GPIO9  (I\u00B2C clock)',
+      'INT  \u2192  GPIO10  (data ready)',
+      'IRD / RD  \u2192  not connected',
+    ];
+    for (var si = 0; si < spo2Pins.length; si++) {
+      spo2.add(detailLabel(spo2Pins[si], { color: '#E5E7EB', fontPx: 31, canvasW: 760, canvasH: 72, scaleX: 4.2, scaleY: 0.38, bg: 'rgba(5,8,16,0.55)', weight: '500' }).translateY(0.82 - si * rowH));
+    }
+    spo2.add(detailLabel('RED 660 nm  +  IR 880 nm LEDs', { color: '#00F0FF', fontPx: 28, canvasW: 760, canvasH: 72, scaleX: 4.1, scaleY: 0.36, weight: '500' }).translateY(-1.84));
+    var spo2Hit = new THREE.Mesh(new THREE.BoxGeometry(moduleW + 0.4, moduleH + 0.8, 0.9), M.hit);
+    spo2Hit.name = 'sensor-spo2';
+    spo2.add(spo2Hit);
+    sc.add(spo2);
+
+    // ── ECG sensor (right) ──────────────────────────────────────────────────
+    var ecg = new THREE.Group();
+    ecg.name = 'ecg-detail';
+    ecg.position.set(5.7, moduleY, 0);
+    ecg.add(wireBox(moduleW, moduleH, 0.35, M.brightWire));
+    var ecgBack = new THREE.Mesh(
+      new THREE.PlaneGeometry(moduleW - 0.2, moduleH - 0.2),
+      new THREE.MeshBasicMaterial({ color: C.red, transparent: true, opacity: 0.04, side: THREE.DoubleSide })
+    );
+    ecgBack.position.z = -0.2;
+    ecg.add(ecgBack);
+    ecg.add(detailLabel('ECG SENSOR', { color: '#EF4444', fontPx: 44, canvasW: 760, canvasH: 96, scaleX: 4.2, scaleY: 0.5, border: '#EF4444' }).translateY(1.85));
+    ecg.add(detailLabel('AD8232  \u00B7  Heart Monitor', { color: '#00F0FF', fontPx: 30, canvasW: 760, canvasH: 80, scaleX: 4.0, scaleY: 0.4 }).translateY(1.38));
+    var ecgPins = [
+      'OUTPUT  \u2192  GPIO4  (ADC1)',
+      'LO+  \u2192  GPIO5  (leads-off)',
+      'LO-  \u2192  GPIO6  (leads-off)',
+      '3.3V  \u2192  3.3V',
+      'GND  \u2192  GND',
+      'SDN  \u2192  NC / 3.3V',
+    ];
+    for (var ei = 0; ei < ecgPins.length; ei++) {
+      ecg.add(detailLabel(ecgPins[ei], { color: '#E5E7EB', fontPx: 31, canvasW: 760, canvasH: 72, scaleX: 4.2, scaleY: 0.38, bg: 'rgba(5,8,16,0.55)', weight: '500' }).translateY(0.82 - ei * rowH));
+    }
+    ecg.add(detailLabel('Electrodes: RA \u00B7 LA \u00B7 RL', { color: '#00F0FF', fontPx: 28, canvasW: 760, canvasH: 72, scaleX: 4.1, scaleY: 0.36, weight: '500' }).translateY(-1.84));
+    var ecgHit = new THREE.Mesh(new THREE.BoxGeometry(moduleW + 0.4, moduleH + 0.8, 0.9), M.hit);
+    ecgHit.name = 'sensor-ecg';
+    ecg.add(ecgHit);
+    sc.add(ecg);
+
+    // ── ESP32-S3 at the bottom centre ───────────────────────────────────────
+    var esp = new THREE.Group();
+    esp.position.set(0, -2.7, 0);
+    esp.add(wireBox(2.8, 1.3, 0.35, M.brightWire));
+    var chip = wireBox(1.0, 0.7, 0.2, M.blueWire);
+    chip.position.z = 0.2;
+    esp.add(chip);
+    for (var pi = 0; pi < 8; pi++) {
+      var pin = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(0.07, 0.26, 0.07)),
+        M.blueWire
+      );
+      pin.position.set(-0.95 + pi * 0.27, 0.78, 0);
+      esp.add(pin);
+    }
+    sc.add(esp);
+    sc.add(detailLabel('ESP32-S3', { color: '#3ea6ff', fontPx: 34, canvasW: 420, canvasH: 84, scaleX: 2.2, scaleY: 0.44, border: '#3ea6ff' }).translateY(-3.72));
+
+    // ── Signal wires from both sensors to the ESP32-S3 ──────────────────────
+    var wireMat = new THREE.LineBasicMaterial({ color: C.green, transparent: true, opacity: 0.85 });
+    function wirePath(points) {
+      var geo = new THREE.BufferGeometry().setFromPoints(points);
+      return new THREE.Line(geo, wireMat);
+    }
+    sc.add(wirePath([
+      new THREE.Vector3(-3.2, -1.95, 0),
+      new THREE.Vector3(-3.2, -2.35, 0),
+      new THREE.Vector3(-1.45, -2.35, 0),
+    ]));
+    sc.add(wirePath([
+      new THREE.Vector3(3.2, -1.95, 0),
+      new THREE.Vector3(3.2, -2.35, 0),
+      new THREE.Vector3(1.45, -2.35, 0),
+    ]));
+    sc.add(detailLabel('VITALS DATA \u2192 ESP32-S3', { color: '#22C55E', fontPx: 30, canvasW: 760, canvasH: 80, scaleX: 3.4, scaleY: 0.36, bg: false }).translateY(-4.22));
+
+    return sc;
+  }
+
+  function buildESP32Detail() {
+    var sc = new THREE.Group();
+    sc.name = 'esp32-detail';
+
+    sc.add(gridFloor(-4.8));
+
+    // ── ESP32-S3 board blueprint (centre-right) ─────────────────────────────
+    var board = new THREE.Group();
+    board.position.set(4.3, 0.1, 0);
+    board.add(wireBox(3.6, 7.0, 0.4, M.brightWire));
+    var inner = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(3.3, 6.7, 0.1)),
+      M.blueWire
+    );
+    inner.position.z = 0.05;
+    board.add(inner);
+
+    var chip = wireBox(1.5, 1.5, 0.3, M.cyanWire);
+    chip.position.set(0, 0.5, 0.25);
+    board.add(chip);
+    for (var c = 0; c < 6; c++) {
+      var cy = -0.1 + c * 0.24;
+      var pinL = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.18, 0.06, 0.06)), M.cyanWire);
+      pinL.position.set(-0.84, cy, 0.25);
+      board.add(pinL);
+      var pinR = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.18, 0.06, 0.06)), M.cyanWire);
+      pinR.position.set(0.84, cy, 0.25);
+      board.add(pinR);
+    }
+
+    // Wi-Fi antenna with a zigzag trace
+    var ant = wireBox(2.0, 0.9, 0.12, M.cyanWire);
+    ant.position.set(0, 2.9, 0.15);
+    board.add(ant);
+    var zz = [];
+    for (var zi = 0; zi <= 10; zi++) {
+      zz.push(new THREE.Vector3(-0.8 + zi * 0.16, zi % 2 === 0 ? 2.75 : 3.05, 0.24));
+    }
+    board.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(zz), M.cyanWire));
+
+    // USB connector
+    var usb = wireBox(0.9, 0.55, 0.3, M.cyanWire);
+    usb.position.set(0, -3.15, 0.15);
+    board.add(usb);
+
+    // Pin header pads: 22 pins on the left row and 22 on the right row
+    var pinTopY = 3.05, pinStep = 0.295;
+    for (var i = 0; i < 22; i++) {
+      var py = pinTopY - i * pinStep;
+      var lp = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.26, 0.16, 0.12)), M.blueWire);
+      lp.position.set(-1.45, py, 0.2);
+      board.add(lp);
+      var rp = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.26, 0.16, 0.12)), M.blueWire);
+      rp.position.set(1.45, py, 0.2);
+      board.add(rp);
+    }
+    sc.add(board);
+
+    sc.add(detailLabel('ESP32-S3 PIN BLUEPRINT', { color: '#3ea6ff', fontPx: 42, canvasW: 760, canvasH: 96, scaleX: 5.0, scaleY: 0.6, border: '#3ea6ff' }).translateX(0.6).translateY(4.15));
+
+    // ── Callout lines from connected left-row pins to the sensors ───────────
+    var pinWorldX = 4.3 - 1.45;
+    var labelX = -2.25;
+    var callouts = [
+      { pin: 0,  y: 3.15,  text: '3.3V  \u2192  AD8232 + MAX30102 power', color: '#22C55E' },
+      { pin: 3,  y: 2.45,  text: 'GPIO4  \u2192  AD8232 OUTPUT (ECG signal)', color: '#EF4444' },
+      { pin: 4,  y: 1.75,  text: 'GPIO5  \u2192  AD8232 LO+ (leads-off)', color: '#EF4444' },
+      { pin: 5,  y: 1.05,  text: 'GPIO6  \u2192  AD8232 LO- (leads-off)', color: '#EF4444' },
+      { pin: 6,  y: 0.35,  text: 'GPIO7  \u2192  spare / AD8232 SDN', color: '#22C55E' },
+      { pin: 11, y: -0.35, text: 'GPIO8  \u2192  MAX30102 SDA (I\u00B2C data)', color: '#00F0FF' },
+      { pin: 14, y: -1.05, text: 'GPIO9  \u2192  MAX30102 SCL (I\u00B2C clock)', color: '#00F0FF' },
+      { pin: 15, y: -1.75, text: 'GPIO10  \u2192  MAX30102 INT (data ready)', color: '#00F0FF' },
+      { pin: 21, y: -2.45, text: 'GND  \u2192  common ground', color: '#22C55E' },
+    ];
+    var calloutMat = new THREE.LineBasicMaterial({ color: C.cyan, transparent: true, opacity: 0.7 });
+    var padMat = new THREE.LineBasicMaterial({ color: C.green, transparent: true, opacity: 0.95 });
+    for (var k = 0; k < callouts.length; k++) {
+      var co = callouts[k];
+      var pinWorldY = 0.1 + pinTopY - co.pin * pinStep;
+      var pad = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.34, 0.2, 0.18)), padMat);
+      pad.position.set(4.3 - 1.45, 0.1 + pinTopY - co.pin * pinStep, 0.26);
+      sc.add(pad);
+      var pts = [
+        new THREE.Vector3(pinWorldX, pinWorldY, 0.15),
+        new THREE.Vector3(1.95, pinWorldY, 0.15),
+        new THREE.Vector3(1.95, co.y, 0.15),
+        new THREE.Vector3(1.45, co.y, 0.15),
+      ];
+      sc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), calloutMat));
+      sc.add(detailLabel(co.text, { color: co.color, fontPx: 30, canvasW: 860, canvasH: 84, scaleX: 6.8, scaleY: 0.62, bg: 'rgba(5,8,16,0.72)', border: co.color, weight: 'bold' }).translateX(labelX).translateY(co.y));
+    }
+
+    // Invisible right-click targets: the board and the label area
+    var boardHit = new THREE.Mesh(new THREE.BoxGeometry(4.0, 7.6, 1.0), M.hit);
+    boardHit.name = 'esp32-blueprint';
+    boardHit.position.set(4.3, 0.1, 0);
+    sc.add(boardHit);
+    var areaHit = new THREE.Mesh(new THREE.BoxGeometry(8.0, 7.0, 0.5), M.hit);
+    areaHit.name = 'esp32-blueprint';
+    areaHit.position.set(-2.1, 0.35, 0);
+    sc.add(areaHit);
+
+    return sc;
+  }
+
   function init() {
     var canvas = document.getElementById('cviz-canvas');
     if (!canvas) return;
@@ -649,7 +887,11 @@
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('touchstart', onTouchStart, { passive: true });
     canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('resize', onResize, { passive: true });
+
+    var sensorClose = document.getElementById('cviz-sensor-close');
+    if (sensorClose) sensorClose.addEventListener('click', hideSensorPanel);
 
     var btn = document.getElementById('cviz-back');
     if (btn) btn.addEventListener('click', function () { goTo('hardware'); });
@@ -678,7 +920,7 @@
     var t = performance.now() * 0.001;
 
     // ── Continuous 360° auto-rotate when not in drag mode ───────────────────
-    if (!dragMode && !transitioning) {
+    if (!dragMode && !transitioning && view !== 'patient' && view !== 'esp32') {
       autoRotateAngle += 0.004; // ~0.23° per frame, full rotation in ~26s
       var dist = 18;
       var camY = 6;
@@ -758,20 +1000,25 @@
     // ── Camera transition ────────────────────────────────────────────────────
     if (transition) {
       var elapsed = performance.now() - transition.startTime;
-      var t01 = Math.min(elapsed / DURATION, 1);
+      var t01 = Math.min(elapsed / (transition.duration || DURATION), 1);
       if (t01 >= 1) {
         camera.position.copy(transition.to.pos);
         camera.lookAt(transition.to.look);
-        transitioning = false;
+        var doneFn = transition.onDone;
         transition = null;
-        if (dragMode) {
-          controls.target.set(0, 0, 0);
-          controls.update();
-          controls.enabled = true;
+        transitioning = false;
+        autoRotateAngle = Math.atan2(camera.position.x, camera.position.z);
+        if (doneFn) doneFn();
+        if (!transitioning) {
+          if (dragMode) {
+            controls.target.set(0, 0, 0);
+            controls.update();
+            controls.enabled = true;
+          }
+          var hc = document.getElementById('cviz-container');
+          if (hc) hc.style.cursor = 'default';
+          hideInfo();
         }
-        var hc = document.getElementById('cviz-container');
-        if (hc) hc.style.cursor = 'default';
-        hideInfo();
       } else {
         var e = easeInOutCubic(t01);
         camera.position.lerpVectors(transition.from.pos, transition.to.pos, e);
@@ -792,6 +1039,134 @@
   //  SCENE TRANSITION
   // ═══════════════════════════════════════════════════════════════════════════
 
+  function zoomIntoPatient() {
+    if (transitioning || view !== 'hardware') return;
+    transitioning = true;
+    controls.enabled = false;
+    zoomTarget = null;
+    hideInfo();
+
+    var hc = document.getElementById('cviz-container');
+    if (hc) hc.style.cursor = 'wait';
+
+    var patientPos = new THREE.Vector3(-2, 1.15, 0);
+    var fromPos = camera.position.clone();
+    var offset = new THREE.Vector3().subVectors(fromPos, patientPos);
+    offset.y = Math.max(offset.y * 0.35, 1.2);
+    if (offset.length() < 0.01) offset.set(0, 1.5, 7);
+    offset.normalize().multiplyScalar(6.5);
+
+    transition = {
+      from: { pos: fromPos, look: new THREE.Vector3(0, 0, 0) },
+      to:   { pos: patientPos.clone().add(offset), look: patientPos },
+      startTime: performance.now(),
+      duration: 950,
+      onDone: openPatientDetail
+    };
+  }
+
+  function openPatientDetail() {
+    if (view !== 'hardware') return;
+
+    var cur = scene.children[0];
+    if (cur) { cur.visible = false; scene.remove(cur); }
+    scene.add(buildPatientDetail());
+
+    view = 'patient';
+    transitioning = true;
+    controls.enabled = false;
+    zoomTarget = null;
+    hideInfo();
+    hideSensorPanel();
+
+    var btn = document.getElementById('cviz-back');
+    if (btn) btn.classList.add('visible');
+
+    var hint = document.getElementById('cviz-hint');
+    if (hint) hint.style.display = 'none';
+    var pHint = document.getElementById('cviz-patient-hint');
+    if (pHint) pHint.classList.add('visible');
+    var eHint = document.getElementById('cviz-esp32-hint');
+    if (eHint) eHint.classList.remove('visible');
+
+    var hc = document.getElementById('cviz-container');
+    if (hc) hc.style.cursor = 'wait';
+
+    var aspect = camera.aspect || 1.5;
+    var detailDist = Math.max(16.5, 9.8 / (Math.tan(Math.PI / 8) * aspect));
+
+    transition = {
+      from: { pos: camera.position.clone(), look: new THREE.Vector3(-2, 1.15, 0) },
+      to:   { pos: new THREE.Vector3(0, 1.3, detailDist), look: new THREE.Vector3(0, 0, 0) },
+      startTime: performance.now(),
+      duration: 1100
+    };
+  }
+
+  function zoomIntoESP32() {
+    if (transitioning || view !== 'hardware') return;
+    transitioning = true;
+    controls.enabled = false;
+    zoomTarget = null;
+    hideInfo();
+
+    var hc = document.getElementById('cviz-container');
+    if (hc) hc.style.cursor = 'wait';
+
+    var espPos = new THREE.Vector3(7.7, 0.75, 0);
+    var fromPos = camera.position.clone();
+    var offset = new THREE.Vector3().subVectors(fromPos, espPos);
+    offset.y = Math.max(offset.y * 0.35, 1.2);
+    if (offset.length() < 0.01) offset.set(0, 1.5, 7);
+    offset.normalize().multiplyScalar(5.5);
+
+    transition = {
+      from: { pos: fromPos, look: new THREE.Vector3(0, 0, 0) },
+      to:   { pos: espPos.clone().add(offset), look: espPos },
+      startTime: performance.now(),
+      duration: 950,
+      onDone: openESP32Detail
+    };
+  }
+
+  function openESP32Detail() {
+    if (view !== 'hardware') return;
+
+    var cur = scene.children[0];
+    if (cur) { cur.visible = false; scene.remove(cur); }
+    scene.add(buildESP32Detail());
+
+    view = 'esp32';
+    transitioning = true;
+    controls.enabled = false;
+    zoomTarget = null;
+    hideInfo();
+    hideSensorPanel();
+
+    var btn = document.getElementById('cviz-back');
+    if (btn) btn.classList.add('visible');
+
+    var hint = document.getElementById('cviz-hint');
+    if (hint) hint.style.display = 'none';
+    var pHint = document.getElementById('cviz-patient-hint');
+    if (pHint) pHint.classList.remove('visible');
+    var eHint = document.getElementById('cviz-esp32-hint');
+    if (eHint) eHint.classList.add('visible');
+
+    var hc = document.getElementById('cviz-container');
+    if (hc) hc.style.cursor = 'wait';
+
+    var aspect = camera.aspect || 1.5;
+    var detailDist = Math.max(16.5, 7.6 / (Math.tan(Math.PI / 8) * aspect));
+
+    transition = {
+      from: { pos: camera.position.clone(), look: new THREE.Vector3(7.7, 0.75, 0) },
+      to:   { pos: new THREE.Vector3(0, 1.0, detailDist), look: new THREE.Vector3(0, -0.1, 0) },
+      startTime: performance.now(),
+      duration: 1100
+    };
+  }
+
   function goTo(target) {
     if (transitioning || view === target) return;
     transitioning = true;
@@ -808,10 +1183,16 @@
     view = target;
 
     var btn = document.getElementById('cviz-back');
-    if (btn) btn.classList.toggle('visible', view === 'software');
+    if (btn) btn.classList.toggle('visible', view === 'software' || view === 'patient' || view === 'esp32');
 
     var hint = document.getElementById('cviz-hint');
     if (hint) hint.style.display = view === 'hardware' ? '' : 'none';
+
+    var pHint = document.getElementById('cviz-patient-hint');
+    if (pHint) pHint.classList.toggle('visible', view === 'patient');
+    var eHint = document.getElementById('cviz-esp32-hint');
+    if (eHint) eHint.classList.toggle('visible', view === 'esp32');
+    if (view !== 'patient') hideSensorPanel();
 
     var hc = document.getElementById('cviz-container');
     if (hc) hc.style.cursor = 'wait';
@@ -980,6 +1361,11 @@
 
     for (var i = 0; i < hits.length; i++) {
       var name = hits[i].object.name;
+      var parentName = hits[i].object.parent ? hits[i].object.parent.name : '';
+      if ((name === 'patient-hit' || parentName === 'patient') && view === 'hardware') {
+        zoomIntoPatient();
+        return;
+      }
       // WiFi clicks work in BOTH modes and preserve drag mode
       if (name === 'wifi' && view === 'hardware') {
         goTo('software');
@@ -989,10 +1375,14 @@
         goTo('hardware');
         return;
       }
-      if (name === 'esp32' && view === 'hardware') { showInfo(infoData.esp32); return; }
+      if ((name === 'esp32-hit' || parentName === 'esp32') && view === 'hardware') {
+        zoomIntoESP32();
+        return;
+      }
       if (name === 'database' && view === 'software') { showInfo(infoData.database); return; }
     }
     hideInfo();
+    if (view === 'patient' || view === 'esp32') hideSensorPanel();
   }
 
   function onPointerMove(e) {
@@ -1006,11 +1396,17 @@
     var hits = raycaster.intersectObjects(scene.children, true);
 
     var hoveringWifi = false;
+    var hoveringClickable = false;
     for (var i = 0; i < hits.length; i++) {
       var n = hits[i].object.name;
-      if (n === 'wifi' || n === 'wifi-sw') { hoveringWifi = true; break; }
+      var pn = hits[i].object.parent ? hits[i].object.parent.name : '';
+      if (n === 'wifi' || n === 'wifi-sw') { hoveringWifi = true; hoveringClickable = true; }
+      if (view === 'hardware' && (n === 'patient-hit' || pn === 'patient')) hoveringClickable = true;
+      if (view === 'hardware' && (n === 'esp32-hit' || pn === 'esp32')) hoveringClickable = true;
+      if (view === 'esp32' && n === 'esp32-blueprint') hoveringClickable = true;
+      if (view === 'patient' && (n === 'sensor-ecg' || n === 'sensor-spo2')) hoveringClickable = true;
     }
-    canvas.style.cursor = hoveringWifi ? 'pointer' : (dragMode ? 'grab' : 'default');
+    canvas.style.cursor = hoveringClickable ? 'pointer' : (dragMode ? 'grab' : 'default');
 
     scene.traverse(function (o) {
       if (o.name === 'wifi' || o.name === 'wifi-sw') {
@@ -1037,6 +1433,92 @@
   // ═══════════════════════════════════════════════════════════════════════════
   //  RESIZE
   // ═══════════════════════════════════════════════════════════════════════════
+
+  var sensorData = {
+    ecg: {
+      title: 'ECG Sensor (AD8232) \u2014 monitoring output',
+      sub: 'Heart activity \u00B7 ADC1 on GPIO4 \u00B7 leads-off on GPIO5 / GPIO6',
+      items: [
+        'ECG waveform: 48 ADC samples per packet (12-bit, 0 to 4095) from GPIO4. The board samples at 250 Hz and keeps every 4th sample (62.5 Hz).',
+        'Heart rate: BPM from the average of the last 4 R-R intervals.',
+        'R-R interval: the time between two beats in ms.',
+        'R-peak flag: set when the board finds a beat. Heart rate clears if no beat comes for 2.4 s.',
+        'Leads-off status: LO+ (GPIO5) or LO- (GPIO6) is HIGH when an electrode is detached.',
+        'Packet fields: ecg_sample_window, ecg_raw_adc, instant_bpm, ecg_rr_interval_ms, r_peak_detected, leads_off_detected.'
+      ]
+    },
+    spo2: {
+      title: 'SpO\u2082 Sensor (MAX30102) \u2014 monitoring output',
+      sub: 'Oxygen and pulse \u00B7 I\u00B2C on GPIO8 / GPIO9 \u00B7 data-ready on GPIO10',
+      items: [
+        'SpO\u2082 percent: blood oxygen from the red and IR ratio, updated every second.',
+        'Pulse rate: BPM from the IR pulse peaks, averaged over the last 4 beats.',
+        'Perfusion index: pulse strength at the finger, in percent.',
+        'IR raw value: 18-bit IR count. A finger is detected above 15,000.',
+        'Finger and sensor status: finger_detected and max30102_online flags.',
+        'Packet fields: spo2_percent, pulse_bpm, perfusion_index, ir_raw, finger_detected, max30102_online.'
+      ]
+    },
+    esp32: {
+      title: 'ESP32-S3 \u2014 data sent to the two dashboards',
+      sub: 'Wi-Fi 802.11 b/g/n \u00B7 HTTP POST every 500 ms (2 Hz) \u00B7 admin gateway and doctor UI',
+      items: [
+        'Admin dashboard (gateway): receives every telemetry packet at POST /api/v1/telemetry/request on GATEWAY_ENDPOINT.',
+        'Doctor dashboard: receives the same packet at POST /api/v1/telemetry/request. The ESP32 learns this address from doctor_endpoint in the gateway ACK and saves it in flash.',
+        'Every packet: request_id, device_id, patient_id, timestamp_ms, task_type, t_device_ms and buffered_count.',
+        'Measurements: ecg_raw_adc, ecg_rr_interval_ms, instant_bpm, r_peak_detected, leads_off_detected, max30102_online, finger_detected, ir_raw, pulse_bpm, spo2_percent, perfusion_index and ecg_sample_window (48 samples).',
+        'Task type cycles every 500 ms while both sensors are active: ECG_ANALYSIS, PULSE_SPO2_PROCESS, VITALS_FUSION. QoS: 200 ms max delay, 32 to 64 MB memory, 30 to 60 compute units.',
+        'Gateway ACK back to the ESP32: request_id, node, node_name, t_resp_ms, t_e2e_ms, nearest_ms, reduction_pct, rhythm, spo2_status and doctor_endpoint.',
+        'If a link fails, packets wait in a 24-slot ring buffer (about 12 s) and are resent when the link returns.',
+        'The admin dashboard sets the doctor IP and port. The gateway puts it in each ACK as doctor_endpoint; the ESP32 saves it as pms-link / doctor_ep.'
+      ]
+    }
+  };
+
+  function showSensorPanel(key) {
+    var d = sensorData[key];
+    var panel = document.getElementById('cviz-sensor-panel');
+    if (!d || !panel) return;
+    var title = document.getElementById('cviz-sensor-title');
+    var sub = document.getElementById('cviz-sensor-sub');
+    var list = document.getElementById('cviz-sensor-list');
+    if (!title || !sub || !list) return;
+    title.textContent = d.title;
+    sub.textContent = d.sub;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    for (var i = 0; i < d.items.length; i++) {
+      var li = document.createElement('li');
+      li.textContent = d.items[i];
+      list.appendChild(li);
+    }
+    panel.classList.add('visible');
+  }
+
+  function hideSensorPanel() {
+    var panel = document.getElementById('cviz-sensor-panel');
+    if (panel) panel.classList.remove('visible');
+  }
+
+  function onContextMenu(e) {
+    if (view !== 'patient' && view !== 'esp32') return;
+    e.preventDefault();
+    if (transitioning) return;
+
+    var canvas = renderer.domElement;
+    var rect = canvas.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(mouse, camera);
+    var hits = raycaster.intersectObjects(scene.children, true);
+    for (var i = 0; i < hits.length; i++) {
+      var n = hits[i].object.name;
+      if (n === 'sensor-ecg') { showSensorPanel('ecg'); return; }
+      if (n === 'sensor-spo2') { showSensorPanel('spo2'); return; }
+      if (n === 'esp32-blueprint' && view === 'esp32') { showSensorPanel('esp32'); return; }
+    }
+    hideSensorPanel();
+  }
 
   function onResize() {
     var c = document.getElementById('cviz-container');

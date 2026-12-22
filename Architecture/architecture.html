@@ -34,7 +34,7 @@
       <div style="padding: 2rem 1.5rem 1rem; text-align: center; background: var(--bg-secondary);">
         <span class="product-tag cyan">Product 01 — Health</span>
         <h2>Wrist-Worn Cardiovascular Monitor</h2>
-        <p style="max-width: 720px; margin: 0 auto; color: var(--text-secondary);">Interactive 3D architecture — drag to rotate, click the WiFi signal to switch between hardware and software views.</p>
+        <p style="max-width: 720px; margin: 0 auto; color: var(--text-secondary);">Interactive 3D architecture — drag to rotate, click the WiFi signal to switch between hardware and software views, or click the patient or the ESP32 to inspect them.</p>
       </div>
       <div class="cviz-container" id="cviz-container">
         <canvas id="cviz-canvas"></canvas>
@@ -56,10 +56,22 @@
           <p></p>
         </div>
         <div class="cviz-hint visible" id="cviz-hint">
-          <span class="cviz-hint-text">Click the WiFi signal to see the software architecture →</span>
+          <span class="cviz-hint-text">Click the WiFi for software · Click the patient or ESP32 for details →</span>
         </div>
         <div class="cviz-hint visible" id="cviz-rotate-hint" style="bottom: 64px;">
           <span class="cviz-hint-text">🖱 Drag to rotate the 3D view</span>
+        </div>
+        <div class="cviz-hint" id="cviz-patient-hint">
+          <span class="cviz-hint-text">Right-click the ECG or SpO₂ sensor to see its monitoring outputs</span>
+        </div>
+        <div class="cviz-hint" id="cviz-esp32-hint">
+          <span class="cviz-hint-text">Right-click the ESP32 blueprint to see the data it sends to both dashboards</span>
+        </div>
+        <div class="cviz-sensor-panel" id="cviz-sensor-panel" role="status" aria-live="polite">
+          <button class="cviz-sensor-close" id="cviz-sensor-close" type="button" aria-label="Close sensor details">&times;</button>
+          <h4 id="cviz-sensor-title"></h4>
+          <p class="cviz-sensor-sub" id="cviz-sensor-sub"></p>
+          <ul class="cviz-sensor-list" id="cviz-sensor-list"></ul>
         </div>
       </div>
     </section>
