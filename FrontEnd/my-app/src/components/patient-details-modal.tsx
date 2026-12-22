@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { Activity, AlertTriangle, CheckCircle, FileText, Heart, Pencil, Plus, X } from "lucide-react"
+import { AiAnalysisCard } from "@/components/ai-analysis-card"
 import type { AlertItem, ClinicalRecord, Patient, VitalReading } from "@/lib/type"
 import {
   formatDateTime,
@@ -353,6 +354,16 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
           {/* ===== Live Vitals ===== */}
           <TabsContent value="live" className="flex-1 overflow-hidden">
             <ScrollArea className="h-[62vh] pr-3">
+              <div className="mb-4">
+                <AiAnalysisCard
+                  patientId={patientId}
+                  refreshKey={`${patient?.updated_at ?? ""}-${records[0]?.record_id ?? 0}`}
+                  onAlertCreated={() => {
+                    fetchAlerts()
+                    onDataChanged?.()
+                  }}
+                />
+              </div>
               {loading && !latest ? (
                 <div className="flex items-center justify-center h-40">
                   <Activity className="h-8 w-8 animate-pulse text-red-500" />

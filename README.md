@@ -14,7 +14,8 @@ needed.
 - Store vital readings, the 48-point 12-bit ADC ECG window, and firmware fields (task type, request ID, buffer count).
 - Classify rhythm, SpO2 status, signal quality, and fused heart rate with the same rules as the tracker gateway.
 - Automatic alerts from rules on each reading (see below).
-- Doctor dashboard tabs: Patients, Monitoring, Alerts, and Devices. Monitoring shows one card per ESP32 device (device name, patient name, live vitals). Click a card to open a device page with live vitals, ECG waveform, patient details, reading history, and clinical records. Live data refreshes every 2 s.
+- AI anomaly check from local models trained on the KEMU heart-failure dataset (Isolation Forest and Dense Autoencoder). The patient modal and device page show an AI card that analyzes the patient profile and clinical record fields, marks the result as flagged or normal, lists the fields used, and can add a flagged result to Alerts. The app reads `models/kemu/model_export.json`, so Python is not needed at runtime.
+- Doctor dashboard tabs: Patients, Monitoring, Alerts, and Devices. Monitoring shows one card per ESP32 device (device name, patient name, live vitals). Click a card to open a device page with live vitals, ECG waveform, patient details, reading history, clinical records, and the AI anomaly check. Live data refreshes every 2 s.
 - `POST /api/ingest` still accepts the older flat packet format.
 
 ## ESP32-S3 packet format
@@ -67,6 +68,7 @@ sends this JSON every 500 ms:
 - `spo2_low`: high below 90%, medium below 94% (only when a finger is detected).
 - `perfusion_low`: low when PI is below 0.5%.
 - `finger_not_detected`: low.
+- `ai_anomaly`: medium when one AI model flags the patient data, high when both flag it. This alert is created only when the doctor clicks **Flag in Alerts** on a flagged AI check. It is not created on every reading.
 
 An alert type is not repeated while the same patient already has an unacknowledged alert of
 that type.
@@ -106,11 +108,22 @@ that type.
 | `patient-tracker/` | ESP32-S3 firmware and the LFNS admin gateway. Reference code only; the doctor frontend does not change it. |
 | `HF_data/` | Old hospital dataset scripts, plus `pms_schema.sql` (future PMS/IoT schema, not used yet). |
 | `Pre_Process/` | Old training-data preparation script. |
-| `models/` | Old AI model training script and saved model files. |
+| `models/` | Old AI model training script and saved files, plus `train_kemu_models.py` and `kemu/` (KEMU Isolation Forest, autoencoder, metrics, and `model_export.json` used by the app). |
+| `datasets/kemu/` | Downloaded KEMU datasets (gitignored). The telemedicine file has patient names, so do not commit it. |
 | `iot/` | `simulate_device.py`, a test sender that copies the ESP32-S3 packet. |
 
-The old hospital heart dataset code (`Pre_Process/`, `models/`, `ai_health_prototype_2`
+The old hospital heart dataset code (`Pre_Process/`, old `models/` files, `ai_health_prototype_2`
 database) is not used by the PMS dashboard now. Keep it for reference.
+
+## Retrain the KEMU models (optional)
+
+The app needs `models/kemu/model_export.json` at runtime. Retrain and regenerate it with:
+
+```
+.venv-win/Scripts/python.exe models/train_kemu_models.py
+```
+
+Use `PMS_KEMU_MODEL_PATH` if you keep `model_export.json` in another folder.
 
 ## Old data scripts (optional)
 

@@ -8,6 +8,7 @@ import { Activity, ArrowLeft, Cpu, FileText, Heart, User, Wifi, WifiOff } from "
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { AiAnalysisCard } from "@/components/ai-analysis-card"
 import type { ClinicalRecord, MonitoringDevice, Patient, VitalReading } from "@/lib/type"
 import {
   formatDateTime,
@@ -388,6 +389,12 @@ export default function DeviceMonitoringPage() {
             )}
           </CardContent>
         </Card>
+
+        {/* AI anomaly check */}
+        <AiAnalysisCard
+          patientId={patientId}
+          refreshKey={`${patient?.updated_at ?? ""}-${records[0]?.record_id ?? 0}`}
+        />
 
         {/* Reading history */}
         <Card>

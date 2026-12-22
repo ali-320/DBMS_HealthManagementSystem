@@ -13,8 +13,11 @@ This file is a concise technical map of the repo. Read it before you change code
 - Old dataset pipeline (`HF_data/*.py`, `Pre_Process/`, `models/`, old DB `ai_health_prototype_2`) is **intentionally left in place and untouched** except env-var/path fixes. Do not drop or modify old tables.
 - `HF_data/pms_schema.sql` stays as a plan for a future MySQL database. The app does not use it.
 - Working tree changes are **uncommitted** on branch `main`.
+- KEMU integration: local Isolation Forest + Dense Autoencoder are exported to `models/kemu/model_export.json` and run inside the Next.js server (`src/lib/ai-models.ts`). No Python is needed at runtime. `GET/POST /api/patients/[id]/analysis` scores the patient profile and clinical record fields, and the AI card shows flags in the patient modal and device page. Live ESP32 vitals (HR, SpO2, ECG) are **not** in the 35 model fields yet.
+- KEMU datasets (`datasets/kemu/`, gitignored): telemedicine ZIP/CSV (27,882 rows, mostly text, contains patient names) and heart-failure CSV (368 rows, 60 columns, used for training).
 - Verification status:
-  - `npm run build` in `FrontEnd/my-app` passes (compile, lint, typecheck, all routes including `POST /api/v1/telemetry/request`).
+  - `npm run build` in `FrontEnd/my-app` passes (compile, lint, typecheck, all routes including `POST /api/v1/telemetry/request` and `/api/patients/[id]/analysis`).
+  - KEMU API checked with `next start -p 3100` and curl: `GET /api/patients/1/analysis` returned flagged by Dense Autoencoder (4 of 35 fields used: age, male, bp=180, b_urea=900); `POST { create_alert: true }` created alert #14 (`ai_anomaly`, medium); a second POST returned `alert_created: false` for dedupe; unknown patient -> 404. `pms.json` was restored to the backup after the test.
   - Runtime API flow was tested with `next start -p 3100`, curl, and the updated `iot/simulate_device.py` (ESP32-S3 packet, 2 Hz): first packet auto-created patient `PATIENT-8812` + device `ESP32S3-BED-04`; readings stored 48 ADC samples, task type, request ID, SQI%, rhythm/SpO2 labels, fused HR; `--abnormal` packets created alerts and dedupe worked; device status went offline after the 10 s window; patient PATCH/duplicate `patient_code` -> 409; bad window (47 points) -> 400; legacy flat `POST /api/ingest` -> 201; second device/patient auto-provisioned; test rows were removed and the existing user data was kept.
   - Earlier flow also tested: patient create, device register/patch/delete, alert acknowledge, records add/list, patient delete, 404 on unknown device.
   - UI pages were **not** viewed in a browser (no Chrome in this environment). Layout and charts need a visual check.
@@ -30,6 +33,9 @@ Pre_Process/
   data_prep_2.0.py, Combine.py, CSVs   Old training-data prep
 models/
   model_create_2.py, _2 model artifacts (.h5, .pkl)   Old model training (env vars, Path(__file__) root)
+  train_kemu_models.py      Trains Isolation Forest + autoencoder on KEMU heart-failure data and writes kemu/model_export.json
+  kemu/                     iso_forest.joblib, autoencoder.joblib, metrics.json, model_export.json
+datasets/kemu/              Downloaded KEMU data (gitignored; telemedicine CSV has PII)
 iot/
   simulate_device.py        Stdlib-only simulator sending the ESP32-S3 packet to /api/v1/telemetry/request
 docs/
@@ -40,7 +46,10 @@ FrontEnd/my-app/
   src/lib/clinical.ts       analyzeVitals() mirroring fog_runtime._execute_clinical_analysis (rhythm, SpO2 status, SQI, fused HR)
   src/lib/ingest.ts         Shared packet parser/storage for both packet formats; auto-provisions tracker devices/patients
   src/lib/iot-alerts.ts     assessReading(reading) -> AlertRule[] (pure rule engine)
-  src/lib/type.ts           Shared TS types: Patient, Device, VitalReading, MonitoringDevice, AlertItem, ClinicalRecord
+  src/lib/ai-models.ts      Loads models/kemu/model_export.json and runs tree + neural-net inference in JS
+  src/lib/ai-features.ts    Maps patient profile and clinical record field names to the 35 model features
+  src/lib/ai-analysis.ts    analyzePatientData(patient, records) -> AiAnalysisResult
+  src/lib/type.ts           Shared TS types: Patient, Device, VitalReading, MonitoringDevice, AlertItem, ClinicalRecord, AiAnalysisResult
   src/lib/format.ts         Display formatters (ISO dates, rhythm/SpO2 labels, ms time)
   src/lib/monitoring.ts     buildMonitoringDevices(): device cards with status, patient, latest reading
   src/app/page.tsx          Dashboard: Patients / Monitoring / Alerts / Devices tabs, 5s polling (2s for Monitoring)
@@ -49,7 +58,7 @@ FrontEnd/my-app/
   src/app/api/...           Route handlers (see API contract)
   src/components/
     add-patient-dialog.tsx, patient-details-modal.tsx, alerts-panel.tsx,
-    devices-panel.tsx, monitoring-panel.tsx, alert-system.tsx
+    devices-panel.tsx, monitoring-panel.tsx, alert-system.tsx, ai-analysis-card.tsx
     ui/*                    shadcn-style primitives
   data/pms.json             Runtime data file (created on first write, gitignored)
 ```
@@ -98,6 +107,8 @@ All handlers return JSON. Errors use `{ error: string }` with 400/404/500. GET r
 - `GET /api/monitoring/[deviceId]` — one entry from the same builder; 404 if unknown.
 - `POST /api/v1/telemetry/request` — ESP32-S3 firmware packet intake (below). Returns the stored reading ACK with `status: "OK"`, `request_id`/`reading_id`, `patient_id`, `device_id`, `rhythm`, `rhythm_class`, `spo2_status`, `alerts_created`.
 - `POST /api/ingest` — same handler; accepts the nested tracker packet and the older flat packet.
+- `GET /api/patients/[id]/analysis` — runs the KEMU models on the latest patient profile and clinical records; returns `{ patient_id, generated_at, flagged, status: "flagged"|"normal"|"limited", flagged_by, models: { isolation_forest, autoencoder }, features_used, provided_count, total_features, missing_count, note }`. `status` is `limited` when only age/gender are available. 404 if patient missing; 500 if `model_export.json` cannot be loaded.
+- `POST /api/patients/[id]/analysis` — body optional `{ create_alert?: boolean }`. Runs the same analysis; when `create_alert` is true and flagged, adds an unacknowledged `ai_anomaly` alert (severity `medium`, or `high` when both models flag), skipping if one is already active. Returns `{ analysis, alert_created, alert_id, message }`. `reading_id` on the alert is the patient's latest reading, or null.
 - `GET /api/alert_sound` — generated WAV beep for the alert sound.
 
 ## Ingest flow (`src/lib/ingest.ts`, used by both ingest routes)
@@ -144,6 +155,7 @@ Pure function `assessReading(reading: IngestReading)` returns drafts `{ alert_ty
 - `spo2_low` (only if finger detected): medium if < 94, high if < 90.
 - `perfusion_low`: low if < 0.5.
 - `finger_not_detected`: low if false.
+- `ai_anomaly`: created only by `POST /api/patients/[id]/analysis` with `create_alert: true` when the AI check is flagged (medium if one model flags, high if both). Deduped in the analysis route while an unacknowledged `ai_anomaly` alert exists for the patient.
 
 Dedupe lives in `ingest.ts`: an alert type is skipped while the patient has an unacknowledged alert of that type. After acknowledgment, the next matching reading creates a new alert.
 
@@ -152,7 +164,8 @@ Dedupe lives in `ingest.ts`: an alert type is skipped while the patient has an u
 - `page.tsx`: polls `/api/patients`, `/api/alerts?limit=100`, `/api/devices`, `/api/monitoring` every 5s (Monitoring tab polls `/api/monitoring` every 2s). Controlled tabs: Patients / Monitoring / Alerts / Devices; `?tab=<name>` selects a tab and tab changes update the URL. Add patient dialog (has optional `patient_code`), patient details modal, alerts panel, devices panel, monitoring panel. Patient badge shows device online state; search also matches `patient_code`.
 - `monitoring-panel.tsx`: one card per ESP32 device with device name, patient name, online badge, ECG HR, fused HR, SpO2, pulse, ECG sparkline, rhythm, SQI, last reading time, contact warnings. Each card links to `/monitoring/[deviceId]`.
 - `app/monitoring/[deviceId]/page.tsx`: device page. Polls `/api/monitoring/[deviceId]` every 2s for live vitals and device status; loads `/api/patients/[id]`, `/api/patients/[id]/records` when the patient changes, and `/api/patients/[id]/readings?limit=100` every 5s. Shows patient details, live vitals tiles, recharts ECG waveform, reading history table, and clinical records. Back link is `/?tab=monitoring`.
-- `patient-details-modal.tsx`: polls `/api/patients/[id]/readings?limit=30` and the patient every 2s (firmware sends 2 Hz), alerts every 5s. Shows live vitals cards (ECG HR, fused HR, RR, SpO2 + status, pulse, PI, rhythm label, arrhythmia flag, SQI, HR/pulse delta, contacts), buffered-packet warning, recharts ECG chart (plots 12-bit ADC values for tracker packets; first row is newest reading), reading log with ms time/task/fused HR, clinical records form/list, alerts, and profile with **Edit Details** form (`PATCH /api/patients/[id]`). The clinical record form adds records as field/value rows: pick a saved field or add a custom one, add or remove rows, and remove saved fields from the picker. New field names save automatically when a record is added.
+- `patient-details-modal.tsx`: polls `/api/patients/[id]/readings?limit=30` and the patient every 2s (firmware sends 2 Hz), alerts every 5s. Shows live vitals cards (ECG HR, fused HR, RR, SpO2 + status, pulse, PI, rhythm label, arrhythmia flag, SQI, HR/pulse delta, contacts), buffered-packet warning, recharts ECG chart (plots 12-bit ADC values for tracker packets; first row is newest reading), reading log with ms time/task/fused HR, clinical records form/list, alerts, and profile with **Edit Details** form (`PATCH /api/patients/[id]`). The clinical record form adds records as field/value rows: pick a saved field or add a custom one, add or remove rows, and remove saved fields from the picker. New field names save automatically when a record is added. The Live Vitals tab also shows `AiAnalysisCard`.
+- `ai-analysis-card.tsx`: fetches `GET /api/patients/[id]/analysis` when the patient, profile, or newest record changes; shows AI status badge, red/amber/green message, both model scores vs thresholds, fields used with sources, missing-field count, and a **Flag in Alerts** button (POST with `create_alert: true`) when flagged. It is used in the patient modal Live Vitals tab and on `/monitoring/[deviceId]` below Live Vitals.
 - `alert-system.tsx`: polls `/api/alerts?acknowledged=false&limit=50` every 5s by default (options 5/10/30/60/300s); toasts with sonner, plays `/api/alert_sound` beep, optional browser notification. Acknowledges via `PATCH /api/alerts/[id]`.
 - No auth anywhere. API routes are open; this is intentional for now.
 
@@ -173,7 +186,7 @@ Dedupe lives in `ingest.ts`: an alert type is skipped while the patient has an u
 
 ## Open work / next steps
 
-1. Open the dashboard in a browser and check the layout, ECG chart, alerts, and record forms visually.
-2. Later: move from JSON to MySQL if the user asks. `HF_data/pms_schema.sql` is the starting point; keep API response shapes the same so the UI does not change (new tracker fields would need columns).
-3. Later: integrate old dataset/AI models if the user asks. No login unless requested.
-4. Possible future work: auth/roles, real audio file for alerts, pruning old readings from `pms.json` (2 Hz fills it fast), pagination, tests, optional LFNS/fog status display if the user wants it on the doctor side.
+1. Open the dashboard in a browser and check the layout, ECG chart, alerts, record forms, and the new AI analysis card visually.
+2. Improve the KEMU models with normal patient data or bigger datasets, and add live-reading features (heart rate, SpO2, ECG/PPG) to training so live device readings can feed the model too. Update `model_export.json` by rerunning `models/train_kemu_models.py`; keep the alias map in `src/lib/ai-features.ts` in sync if feature names change.
+3. Later: move from JSON to MySQL if the user asks. `HF_data/pms_schema.sql` is the starting point; keep API response shapes the same so the UI does not change (new tracker fields would need columns).
+4. Possible future work: use the KEMU telemedicine text data for a local LLM record summary/extraction model, auth/roles, real audio file for alerts, pruning old readings from `pms.json` (2 Hz fills it fast), pagination, tests, optional LFNS/fog status display if the user wants it on the doctor side.

@@ -22,6 +22,7 @@ The `patient-tracker/` folder has the ESP32-S3 firmware and an admin gateway wit
 - Receive ESP32 packets at `POST /api/v1/telemetry/request`. The old `POST /api/ingest` still works.
 - Classify rhythm, SpO2 status, signal quality, and fused heart rate. These rules match the tracker gateway.
 - Create alerts from rules on each reading. See "Alert rules" below.
+- Run a local AI anomaly check in the patient modal and on the device page. The check uses the patient profile and clinical record fields (for example BP, urea, and creatinine). It flags unusual data, shows what each model scored, and lets the doctor add the flag to Alerts.
 - Show a sound and a popup when a new unacknowledged alert arrives.
 - No login. This was your choice for now.
 
@@ -62,6 +63,18 @@ How the server reads the packet:
 - Signal quality (SQI): 0-100%. It uses the ECG window peak-to-peak value and the perfusion index.
 - Fused heart rate: `0.6 × ECG rate + 0.4 × pulse rate` when both are valid.
 
+## AI anomaly check
+
+We trained two local models on the KEMU heart-failure dataset (368 rows, 35 numeric fields): an **Isolation Forest** and a **Dense Autoencoder**. The models are in `models/kemu/`. The app reads `models/kemu/model_export.json` directly, so Python is not needed to run the app.
+
+- **Where to see it:** in the patient modal (Live Vitals tab) and on the device page, in the **AI Anomaly Check** card. The card shows **AI flagged**, **No flag**, or **Limited data**.
+- **What it uses:** patient age and gender, plus the newest value of each clinical record field. Field names are matched to model fields, for example `BP` -> blood pressure, `urea` -> blood urea, `creatinine` -> serum creatinine, `hemoglobin` -> hemoglobin. The card lists the fields used and where they came from.
+- **Missing fields:** the model has 35 fields. Missing fields are filled with the middle value (median) from the training data. The card shows how many fields were provided and how many were filled.
+- **Flag in Alerts:** when the check is flagged, the doctor can click **Flag in Alerts**. This adds an `ai_anomaly` alert once. It is not repeated while the alert is still unacknowledged.
+- **Limits:** the models do not include live SpO2, heart rate, or ECG waveform yet. They use the patient profile and clinical records. With few fields, the result is weak. Treat the flag as a hint, not a diagnosis. We will improve the models later.
+- **Retrain:** from the project root, run `.venv-win/Scripts/python.exe models/train_kemu_models.py`. This updates `models/kemu/model_export.json` too.
+- **Datasets:** `datasets/kemu/` has the KEMU telemedicine file (mostly text, with patient names, not used for these models) and the heart-failure file (used for training). Git ignores this folder. Do not commit the telemedicine file because it contains patient names.
+
 ## Where data is stored
 
 - File: `FrontEnd/my-app/data/pms.json`.
@@ -79,12 +92,13 @@ How the server reads the packet:
 | `HF_data/pms_schema.sql` | Plan for a future MySQL schema. The app does not use it now. |
 | `HF_data/` (other files) | Old hospital dataset SQL and Python loader scripts. Not used by the PMS. |
 | `Pre_Process/` | Old Python data preparation script and CSV files. |
-| `models/` | Old AI model training script and trained model files. |
+| `models/` | Old AI training files, plus `train_kemu_models.py` and `kemu/` (KEMU models and `model_export.json` used by the app). |
+| `datasets/kemu/` | Downloaded KEMU datasets. Git ignores this folder. |
 | `iot/simulate_device.py` | Test script. It sends the same packet as the ESP32-S3 firmware. |
 
 ## First-time setup
 
-You need Node.js and npm. Python 3 is only needed for the simulator and old scripts. You do not need MySQL.
+You need Node.js and npm. Python 3 is only needed for the simulator, old scripts, and retraining the KEMU models. The app only needs `models/kemu/model_export.json`, which is already in the repo. You do not need MySQL.
 
 1. **Start the web app.**
    ```bash
@@ -131,8 +145,9 @@ The server checks each reading. It makes an alert when a rule matches.
 | `spo2_low` | SpO2 below 94 (medium) or 90 (high), only when finger is detected | medium / high |
 | `perfusion_low` | PI below 0.5% | low |
 | `finger_not_detected` | Finger is not on the sensor | low |
+| `ai_anomaly` | Doctor clicks **Flag in Alerts** on a flagged AI check | medium (high if both models flag) |
 
-The server does not create a new alert if the same patient already has an unacknowledged alert of that type. The doctor can acknowledge an alert in the Alerts tab.
+The server does not create a new alert if the same patient already has an unacknowledged alert of that type. The doctor can acknowledge an alert in the Alerts tab. The `ai_anomaly` alert is created only by the AI card button, not on every reading.
 
 ## Important choices made so far
 
@@ -148,17 +163,19 @@ The server does not create a new alert if the same patient already has an unackn
 
 ## What is not done yet
 
-- We checked the API flow with curl and the simulator. We did not view the pages in a browser yet. Look at the dashboard in your browser to check the layout and charts.
-- The old heart dataset and the old AI models are not connected to the PMS. You said to discuss this later.
+- We checked the API flow with curl and the simulator. We did not view the pages in a browser yet. Look at the dashboard in your browser to check the layout, charts, and the new AI card.
+- The old heart dataset code and old models are still not connected to the PMS. Only the new KEMU Isolation Forest and autoencoder are connected.
+- The new models do not use live SpO2, heart rate, or ECG waveform yet. They use the patient profile and clinical record fields.
+- The models are weak (small training set, no healthy baseline). We will improve them later.
 - No user accounts or roles.
 - No authentication on the API.
 
 ## Next steps if you continue
 
-1. Start the app and check adding a patient, a device, and simulator data in the browser.
+1. Start the app and check adding a patient, a device, simulator data, and the AI card in the browser.
 2. Check that alerts appear and can be acknowledged.
-3. Later, replace the JSON file with a MySQL database if needed.
-4. Decide if the old dataset or AI models should feed the PMS.
+3. Improve the KEMU models with normal data or bigger datasets, and add live-reading fields to training.
+4. Later, replace the JSON file with a MySQL database if needed.
 5. Add login if needed later.
 
 ## Notes for contributors

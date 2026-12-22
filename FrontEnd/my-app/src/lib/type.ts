@@ -100,3 +100,43 @@ export interface ClinicalRecord {
   fields: RecordFieldValue[]
   created_at: string
 }
+
+export interface AiAnalysisFeature {
+  name: string
+  label: string
+  value: number
+  display_value: string
+  source: "profile" | "record"
+  source_label: string
+}
+
+export interface AiAnalysisModelResult {
+  label: string
+  flagged: boolean
+  score: number
+  threshold: number
+}
+
+export interface AiAnalysisResult {
+  patient_id: number
+  generated_at: string
+  flagged: boolean
+  status: "flagged" | "normal" | "limited"
+  flagged_by: string[]
+  models: {
+    isolation_forest: AiAnalysisModelResult
+    autoencoder: AiAnalysisModelResult
+  }
+  features_used: AiAnalysisFeature[]
+  provided_count: number
+  total_features: number
+  missing_count: number
+  note: string
+}
+
+export interface AiAnalysisAlertResponse {
+  analysis: AiAnalysisResult
+  alert_created: boolean
+  alert_id: number | null
+  message: string
+}
