@@ -53,4 +53,4 @@ Test #12:
 Model training and data insertion was a success.
 
 Test #13:
-Connected the frontend to the ESP 32, and noted that to connect the ESP32
+Connected the frontend to the ESP 32, and noted that to connect the ESP32.
