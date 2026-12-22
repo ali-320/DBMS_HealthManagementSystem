@@ -17,7 +17,7 @@ The `patient-tracker/` folder has the ESP32-S3 firmware and an admin gateway wit
 - Add, view, edit, and delete patients.
 - Search patients. See their device, last reading time, online status, and active alert count.
 - Open a patient to see live vitals (refresh every 2 seconds), the ECG waveform chart, the reading log, alerts, and clinical records.
-- Add a clinical record (note, diagnosis, prescription, or observation).
+- Add a clinical record (note, diagnosis, prescription, or observation) as a list of field and value pairs. Doctors can pick saved fields or type new ones. New field names are saved for reuse, and saved fields can be removed from the picker.
 - Register an IoT device and link it to a patient. Devices from the ESP32 are also added automatically.
 - Receive ESP32 packets at `POST /api/v1/telemetry/request`. The old `POST /api/ingest` still works.
 - Classify rhythm, SpO2 status, signal quality, and fused heart rate. These rules match the tracker gateway.

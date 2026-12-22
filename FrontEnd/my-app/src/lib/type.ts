@@ -85,12 +85,18 @@ export interface AlertItem {
   patient_name?: string
 }
 
+export interface RecordFieldValue {
+  name: string
+  value: string
+}
+
 export interface ClinicalRecord {
   record_id: number
   patient_id: number
   doctor_name: string | null
   record_type: string
-  title: string
+  title: string | null
   notes: string | null
+  fields: RecordFieldValue[]
   created_at: string
 }

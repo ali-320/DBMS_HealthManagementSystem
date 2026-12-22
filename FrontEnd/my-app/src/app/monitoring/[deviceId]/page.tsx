@@ -13,6 +13,7 @@ import {
   formatDateTime,
   formatEcgUnit,
   formatNumber,
+  formatRecordType,
   formatRhythmClass,
   formatSpo2Status,
   formatTaskType,
@@ -477,7 +478,7 @@ export default function DeviceMonitoringPage() {
                 {records.map((record) => (
                   <div key={record.record_id} className="rounded-lg border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-medium">{record.title}</p>
+                      <p className="font-medium">{record.title || formatRecordType(record.record_type)}</p>
                       <span className="flex items-center gap-2">
                         <Badge variant="outline">{record.record_type}</Badge>
                         <span className="text-xs text-muted-foreground">{formatDateTime(record.created_at)}</span>
@@ -485,6 +486,16 @@ export default function DeviceMonitoringPage() {
                     </div>
                     {record.doctor_name ? (
                       <p className="text-xs text-muted-foreground mt-0.5">{record.doctor_name}</p>
+                    ) : null}
+                    {record.fields.length > 0 ? (
+                      <dl className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                        {record.fields.map((field, index) => (
+                          <div key={`${record.record_id}-${index}`}>
+                            <dt className="text-xs font-medium text-muted-foreground">{field.name}</dt>
+                            <dd className="whitespace-pre-wrap break-words">{field.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
                     ) : null}
                     {record.notes ? <p className="text-sm whitespace-pre-wrap mt-2">{record.notes}</p> : null}
                   </div>

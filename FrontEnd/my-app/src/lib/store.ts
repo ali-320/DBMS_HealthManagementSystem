@@ -76,13 +76,20 @@ export interface AlertRow {
   created_at: string
 }
 
+export interface RecordFieldValue {
+  name: string
+  value: string
+}
+
 export interface ClinicalRecordRow {
   record_id: number
   patient_id: number
   doctor_name: string | null
   record_type: string
-  title: string
+  // Legacy fixed fields, kept for records made before dynamic fields.
+  title: string | null
   notes: string | null
+  fields: RecordFieldValue[]
   created_at: string
 }
 
@@ -92,6 +99,8 @@ export interface PmsData {
   readings: ReadingRow[]
   alerts: AlertRow[]
   records: ClinicalRecordRow[]
+  // Saved field names for clinical records, shared by all patients.
+  record_fields: string[]
   // Next ID to use for each collection.
   counters: {
     patient: number
@@ -111,6 +120,7 @@ function emptyData(): PmsData {
     readings: [],
     alerts: [],
     records: [],
+    record_fields: [],
     counters: { patient: 1, reading: 1, alert: 1, record: 1 },
   }
 }
@@ -144,7 +154,30 @@ function normalize(raw: Partial<PmsData>): PmsData {
         }))
       : [],
     alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
-    records: Array.isArray(raw.records) ? raw.records : [],
+    records: Array.isArray(raw.records)
+      ? raw.records.map((r) => ({
+          ...r,
+          title: typeof r.title === "string" && r.title.trim() ? r.title : null,
+          notes: typeof r.notes === "string" && r.notes.trim() ? r.notes : null,
+          fields: Array.isArray(r.fields)
+            ? r.fields
+                .map((f) => ({
+                  name: typeof f?.name === "string" ? f.name.trim() : "",
+                  value: typeof f?.value === "string" ? f.value.trim() : "",
+                }))
+                .filter((f) => f.name !== "" && f.value !== "")
+            : [],
+        }))
+      : [],
+    record_fields: Array.isArray(raw.record_fields)
+      ? Array.from(
+          new Map(
+            raw.record_fields
+              .filter((name): name is string => typeof name === "string" && name.trim() !== "")
+              .map((name): [string, string] => [name.trim().toLowerCase(), name.trim()]),
+          ).values(),
+        )
+      : [],
     counters: { ...base.counters, ...(raw.counters ?? {}) },
   }
   data.counters.patient = nextCounter(data.counters.patient, data.patients.map((p) => Number(p.patient_id)))

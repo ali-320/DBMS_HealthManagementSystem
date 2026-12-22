@@ -86,3 +86,10 @@ export function formatEcgUnit(unit: string | null | undefined): string {
   if (unit.trim().toLowerCase() === "adc") return "12-bit ADC"
   return unit
 }
+
+export function formatRecordType(value: string | null | undefined): string {
+  if (!value) return "Record"
+  const text = value.replace(/_/g, " ").trim()
+  if (!text) return "Record"
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}

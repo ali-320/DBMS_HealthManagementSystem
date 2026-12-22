@@ -8,7 +8,7 @@ needed.
 ## Features
 
 - Add and search patients, view their profile and medical notes. Edit patient details in the patient modal.
-- Add clinical records (notes, diagnoses, prescriptions, observations) by doctors.
+- Add clinical records (notes, diagnoses, prescriptions, observations) by doctors as field/value pairs. Doctors can add custom fields, reuse saved fields, and remove saved fields.
 - Receive ESP32-S3 packets over HTTP: `POST /api/v1/telemetry/request` (same packet as the firmware in `patient-tracker/`).
 - Auto-add unknown devices and patients from the packet (match by `patient_code`, for example `PATIENT-8812`).
 - Store vital readings, the 48-point 12-bit ADC ECG window, and firmware fields (task type, request ID, buffer count).

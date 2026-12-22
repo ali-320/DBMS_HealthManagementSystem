@@ -13,12 +13,13 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
-import { Activity, AlertTriangle, CheckCircle, FileText, Heart, Pencil, Plus } from "lucide-react"
+import { Activity, AlertTriangle, CheckCircle, FileText, Heart, Pencil, Plus, X } from "lucide-react"
 import type { AlertItem, ClinicalRecord, Patient, VitalReading } from "@/lib/type"
 import {
   formatDateTime,
   formatEcgUnit,
   formatNumber,
+  formatRecordType,
   formatRhythmClass,
   formatSpo2Status,
   formatTaskType,
@@ -36,8 +37,19 @@ interface PatientDetailsModalProps {
 const EMPTY_RECORD = {
   doctor_name: "",
   record_type: "note",
-  title: "",
-  notes: "",
+}
+
+interface RecordFieldInput {
+  name: string
+  custom: boolean
+  value: string
+}
+
+function makeFieldRow(savedFields: string[], usedNames: string[] = []): RecordFieldInput {
+  const used = new Set(usedNames.map((name) => name.toLowerCase()))
+  const next = savedFields.find((field) => !used.has(field.toLowerCase()))
+  if (next) return { name: next, custom: false, value: "" }
+  return { name: "", custom: true, value: "" }
 }
 
 const EMPTY_PROFILE = {
@@ -68,6 +80,8 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
   const [alerts, setAlerts] = useState<AlertItem[]>([])
   const [loading, setLoading] = useState(false)
   const [recordForm, setRecordForm] = useState(EMPTY_RECORD)
+  const [recordFieldRows, setRecordFieldRows] = useState<RecordFieldInput[]>([makeFieldRow([])])
+  const [savedFields, setSavedFields] = useState<string[]>([])
   const [savingRecord, setSavingRecord] = useState(false)
   const [editingProfile, setEditingProfile] = useState(false)
   const [profileForm, setProfileForm] = useState(EMPTY_PROFILE)
@@ -91,6 +105,19 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
     if (response.ok) setRecords(await response.json())
   }, [patientId])
 
+  const fetchRecordFields = useCallback(async (): Promise<string[]> => {
+    try {
+      const response = await fetch("/api/record-fields")
+      if (!response.ok) return []
+      const list: string[] = await response.json()
+      setSavedFields(list)
+      return list
+    } catch (error) {
+      console.error("Error fetching saved record fields:", error)
+      return []
+    }
+  }, [])
+
   const fetchAlerts = useCallback(async () => {
     if (!patientId) return
     const response = await fetch(`/api/alerts?patient_id=${patientId}&limit=50`)
@@ -99,11 +126,22 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
 
   useEffect(() => {
     if (!patientId || !isOpen) return
+    let cancelled = false
     setLoading(true)
     setRecordForm(EMPTY_RECORD)
+    setRecordFieldRows([makeFieldRow([])])
     setEditingProfile(false)
-    Promise.all([fetchPatient(), fetchReadings(), fetchRecords(), fetchAlerts()]).finally(() => setLoading(false))
-  }, [patientId, isOpen, fetchPatient, fetchReadings, fetchRecords, fetchAlerts])
+    Promise.all([fetchPatient(), fetchReadings(), fetchRecords(), fetchAlerts(), fetchRecordFields()])
+      .then(([, , , , fields]) => {
+        if (!cancelled) setRecordFieldRows([makeFieldRow(fields)])
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [patientId, isOpen, fetchPatient, fetchReadings, fetchRecords, fetchAlerts, fetchRecordFields])
 
   // The ESP32-S3 sends a packet every 500 ms. Refresh readings every 2 seconds
   // and alerts every 5 seconds while the modal is open.
@@ -178,11 +216,67 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
     }
   }
 
+  const updateFieldRow = (index: number, patch: Partial<RecordFieldInput>) => {
+    setRecordFieldRows((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+  }
+
+  const changeFieldRowName = (index: number, value: string) => {
+    if (value === "__custom__") {
+      updateFieldRow(index, { custom: true, name: "" })
+    } else {
+      updateFieldRow(index, { custom: false, name: value })
+    }
+  }
+
+  const addFieldRow = () => {
+    setRecordFieldRows((rows) => {
+      const usedNames = rows.filter((row) => !row.custom && row.name.trim() !== "").map((row) => row.name)
+      return [...rows, makeFieldRow(savedFields, usedNames)]
+    })
+  }
+
+  const removeFieldRow = (index: number) => {
+    setRecordFieldRows((rows) => (rows.length > 1 ? rows.filter((_, i) => i !== index) : rows))
+  }
+
+  const removeSavedField = async (name: string) => {
+    try {
+      const response = await fetch(`/api/record-fields?name=${encodeURIComponent(name)}`, { method: "DELETE" })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "Failed to remove field")
+      toast.success(`Field "${name}" removed from saved fields`)
+      setRecordFieldRows((rows) =>
+        rows.map((row) => (!row.custom && row.name === name ? { ...row, custom: true } : row)),
+      )
+      await fetchRecordFields()
+    } catch (error) {
+      console.error("Error removing saved field:", error)
+      toast.error("Error", { description: error instanceof Error ? error.message : "Failed to remove field" })
+    }
+  }
+
   const handleAddRecord = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!patientId) return
-    if (!recordForm.title.trim()) {
-      toast.error("Record title is required")
+
+    const fields = recordFieldRows
+      .map((row) => ({ name: row.name.trim(), value: row.value.trim() }))
+      .filter((field) => field.name !== "" || field.value !== "")
+    if (fields.length === 0) {
+      toast.error("Add at least one field and value")
+      return
+    }
+    if (fields.some((field) => !field.name)) {
+      toast.error("Every field value needs a field name")
+      return
+    }
+    if (fields.some((field) => !field.value)) {
+      toast.error("Every field needs a value")
+      return
+    }
+    const fieldKeys = fields.map((field) => field.name.toLowerCase())
+    if (new Set(fieldKeys).size !== fieldKeys.length) {
+      toast.error("Each field can only be used once in a record")
       return
     }
 
@@ -191,12 +285,15 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
       const response = await fetch(`/api/patients/${patientId}/records`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(recordForm),
+        body: JSON.stringify({ ...recordForm, fields }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Failed to add record")
       toast.success("Record added")
       setRecordForm(EMPTY_RECORD)
+      const list: string[] = Array.isArray(data.record_fields) ? data.record_fields : await fetchRecordFields()
+      setSavedFields(list)
+      setRecordFieldRows([makeFieldRow(list)])
       fetchRecords()
       onDataChanged?.()
     } catch (error) {
@@ -433,7 +530,7 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
                   </CardHeader>
                   <CardContent>
                     <form onSubmit={handleAddRecord} className="space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-2">
                           <Label htmlFor="doctor_name">Doctor Name</Label>
                           <Input
@@ -460,34 +557,126 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
                             </SelectContent>
                           </Select>
                         </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="record_title">Title *</Label>
-                          <Input
-                            id="record_title"
-                            value={recordForm.title}
-                            onChange={(e) => setRecordForm({ ...recordForm, title: e.target.value })}
-                            placeholder="Short title"
-                            required
-                          />
-                        </div>
                       </div>
+
                       <div className="space-y-2">
-                        <Label htmlFor="record_notes">Notes</Label>
-                        <textarea
-                          id="record_notes"
-                          rows={3}
-                          value={recordForm.notes}
-                          onChange={(e) => setRecordForm({ ...recordForm, notes: e.target.value })}
-                          placeholder="Clinical notes, complaints, treatment plan..."
-                          className="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <Label>Record Fields</Label>
+                          <Button type="button" size="sm" variant="outline" onClick={addFieldRow}>
+                            <Plus className="h-4 w-4" />
+                            Add Field
+                          </Button>
+                        </div>
+                        <div className="space-y-2">
+                          {recordFieldRows.map((row, index) => (
+                            <div
+                              key={index}
+                              className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-2 items-start rounded-lg border p-2"
+                            >
+                              <div className="space-y-1">
+                                {savedFields.length > 0 ? (
+                                  <Select
+                                    value={row.custom ? "__custom__" : row.name}
+                                    onValueChange={(value) => changeFieldRowName(index, value)}
+                                  >
+                                    <SelectTrigger className="w-full" aria-label="Field name">
+                                      <SelectValue placeholder="Select field" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {savedFields.map((field) => (
+                                        <SelectItem key={field} value={field}>
+                                          {field}
+                                        </SelectItem>
+                                      ))}
+                                      <SelectItem value="__custom__">+ Custom field...</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                ) : null}
+                                {row.custom || savedFields.length === 0 ? (
+                                  <Input
+                                    value={row.name}
+                                    onChange={(e) => updateFieldRow(index, { name: e.target.value })}
+                                    placeholder={
+                                      savedFields.length > 0 ? "New field name" : "Field name (e.g. Blood Pressure)"
+                                    }
+                                    aria-label="Custom field name"
+                                  />
+                                ) : null}
+                              </div>
+                              <Input
+                                value={row.value}
+                                onChange={(e) => updateFieldRow(index, { value: e.target.value })}
+                                placeholder="Value / finding"
+                                aria-label="Field value"
+                              />
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => removeFieldRow(index)}
+                                disabled={recordFieldRows.length === 1}
+                                aria-label="Remove field row"
+                                className="text-muted-foreground hover:text-destructive"
+                              >
+                                <X className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Pick a saved field or add a custom one. New field names are saved automatically so you can
+                          reuse them next time.
+                        </p>
                       </div>
+
                       <div className="flex justify-end">
                         <Button type="submit" disabled={savingRecord}>
                           {savingRecord ? "Saving..." : "Add Record"}
                         </Button>
                       </div>
                     </form>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center justify-between gap-2 text-base">
+                      <span>Saved Fields</span>
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {savedFields.length} field{savedFields.length === 1 ? "" : "s"}
+                      </span>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {savedFields.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        No saved fields yet. Add a custom field to a record and it will appear here for reuse.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap gap-2">
+                          {savedFields.map((field) => (
+                            <span
+                              key={field}
+                              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-sm"
+                            >
+                              {field}
+                              <button
+                                type="button"
+                                onClick={() => removeSavedField(field)}
+                                aria-label={`Remove saved field ${field}`}
+                                className="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-2">
+                          Removing a saved field hides it from the picker. Existing records keep their values.
+                        </p>
+                      </>
+                    )}
                   </CardContent>
                 </Card>
 
@@ -502,7 +691,7 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
                       <Card key={record.record_id}>
                         <CardHeader className="pb-2">
                           <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
-                            <span>{record.title}</span>
+                            <span>{record.title || formatRecordType(record.record_type)}</span>
                             <span className="flex items-center gap-2">
                               <Badge variant="outline">{record.record_type}</Badge>
                               <span className="text-xs font-normal text-muted-foreground">
@@ -514,9 +703,19 @@ export function PatientDetailsModal({ patientId, isOpen, onClose, onDataChanged 
                             <p className="text-xs text-muted-foreground">{record.doctor_name}</p>
                           ) : null}
                         </CardHeader>
-                        {record.notes ? (
-                          <CardContent>
-                            <p className="text-sm whitespace-pre-wrap">{record.notes}</p>
+                        {record.fields.length > 0 || record.notes ? (
+                          <CardContent className="space-y-3">
+                            {record.fields.length > 0 ? (
+                              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                                {record.fields.map((field, index) => (
+                                  <div key={`${record.record_id}-${index}`}>
+                                    <dt className="text-xs font-medium text-muted-foreground">{field.name}</dt>
+                                    <dd className="whitespace-pre-wrap break-words">{field.value}</dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            ) : null}
+                            {record.notes ? <p className="text-sm whitespace-pre-wrap">{record.notes}</p> : null}
                           </CardContent>
                         ) : null}
                       </Card>
