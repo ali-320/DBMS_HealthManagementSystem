@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { nowIso, readStore, updateStore, type Gender } from "@/lib/store"
+import { isDeviceOnline, nowIso, readStore, updateStore, type Gender } from "@/lib/store"
 
 interface RouteContext {
   params: Promise<{ id: string }>
@@ -30,7 +30,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       .map((d) => ({
         device_id: d.device_id,
         device_name: d.device_name,
-        status: d.status,
+        status: isDeviceOnline(d.last_seen) ? ("online" as const) : ("offline" as const),
         last_seen: d.last_seen,
       }))
 
@@ -59,6 +59,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     interface PatientUpdate {
       full_name?: string
+      patient_code?: string | null
       age?: number | null
       gender?: Gender | null
       phone?: string | null
@@ -70,6 +71,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const update: PatientUpdate = {}
     if (typeof body.full_name === "string" && body.full_name.trim()) {
       update.full_name = body.full_name.trim()
+    }
+    if (body.patient_code !== undefined) {
+      update.patient_code =
+        typeof body.patient_code === "string" && body.patient_code.trim()
+          ? body.patient_code.trim().slice(0, 50)
+          : null
     }
     if (body.age !== undefined) {
       const age = body.age === "" || body.age === null ? null : Number(body.age)
@@ -101,16 +108,37 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "No valid fields to update" }, { status: 400 })
     }
 
-    const outcome = await updateStore((data) => {
+    type PatchOutcome =
+      | { found: false }
+      | { found: true }
+      | { found: true; error: string; status: number }
+
+    const outcome = await updateStore<PatchOutcome>((data) => {
       const patient = data.patients.find((p) => p.patient_id === patientId)
-      if (!patient) return { found: false as const }
+      if (!patient) return { found: false }
+      if (update.patient_code) {
+        const lower = update.patient_code.toLowerCase()
+        const clash = data.patients.find(
+          (p) => p.patient_id !== patientId && (p.patient_code ?? "").trim().toLowerCase() === lower,
+        )
+        if (clash) {
+          return {
+            found: true,
+            error: `patient_code "${update.patient_code}" is already used by patient ${clash.patient_id}`,
+            status: 409,
+          }
+        }
+      }
       Object.assign(patient, update)
       patient.updated_at = nowIso()
-      return { found: true as const }
+      return { found: true }
     })
 
     if (!outcome.found) {
       return NextResponse.json({ error: "Patient not found" }, { status: 404 })
+    }
+    if ("error" in outcome) {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status })
     }
 
     return NextResponse.json({ message: "Patient updated" })

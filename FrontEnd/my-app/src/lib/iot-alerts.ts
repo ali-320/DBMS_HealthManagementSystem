@@ -12,6 +12,7 @@ export interface IngestReading {
   pulse_rate_bpm: number | null
   perfusion_index: number | null
   rhythm_class: string | null
+  arrhythmia_detected?: boolean | null
   signal_quality_index: number | null
   leads_off: boolean
   finger_detected: boolean
@@ -26,9 +27,16 @@ export interface RuleAlert {
 
 const NORMAL_RHYTHMS = ["normal sinus rhythm", "normal", "nsr", "sinus rhythm"]
 
+// Rhythm classes that are not arrhythmias. LEADS_DETACHED has its own alert.
+const NON_ARRHYTHMIA_CLASSES = ["leads detached", "acquiring ecg signal"]
+
+function rhythmKey(rhythmClass: string): string {
+  return rhythmClass.trim().toLowerCase().replace(/_/g, " ")
+}
+
 export function isNormalRhythm(rhythmClass: string | null): boolean {
   if (!rhythmClass) return true
-  return NORMAL_RHYTHMS.includes(rhythmClass.trim().toLowerCase())
+  return NORMAL_RHYTHMS.includes(rhythmKey(rhythmClass))
 }
 
 export function assessReading(r: IngestReading): RuleAlert[] {
@@ -113,17 +121,24 @@ export function assessReading(r: IngestReading): RuleAlert[] {
     }
   }
 
-  // Cardiac rhythm classification from the device.
-  if (!isNormalRhythm(r.rhythm_class)) {
+  // Cardiac rhythm classification from the device or the clinical analysis.
+  const rhythmLabel = r.rhythm_class ? r.rhythm_class.replace(/_/g, " ") : ""
+  if (
+    r.rhythm_class &&
+    !isNormalRhythm(r.rhythm_class) &&
+    !NON_ARRHYTHMIA_CLASSES.includes(rhythmKey(r.rhythm_class)) &&
+    (r.arrhythmia_detected ?? true)
+  ) {
     const lowQuality = r.signal_quality_index !== null && r.signal_quality_index < 60
     alerts.push({
       alert_type: "arrhythmia",
       severity: lowQuality ? "low" : "medium",
       message: lowQuality
-        ? `Rhythm reported as "${r.rhythm_class}" with low signal quality. Check electrodes.`
-        : `Cardiac rhythm classified as "${r.rhythm_class}".`,
+        ? `Rhythm reported as "${rhythmLabel}" with low signal quality. Check electrodes.`
+        : `Cardiac rhythm classified as "${rhythmLabel}".`,
       details: {
         rhythm_class: r.rhythm_class,
+        arrhythmia_detected: r.arrhythmia_detected ?? null,
         signal_quality_index: r.signal_quality_index,
       },
     })

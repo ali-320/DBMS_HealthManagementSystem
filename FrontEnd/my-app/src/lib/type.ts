@@ -1,6 +1,8 @@
 export interface Patient {
   patient_id: number
   full_name: string
+  // ID the ESP32 firmware uses for this patient, for example "PATIENT-8812".
+  patient_code: string | null
   age: number | null
   gender: "Male" | "Female" | "Other" | null
   phone: string | null
@@ -13,6 +15,7 @@ export interface Patient {
   last_reading_at?: string | null
   active_alerts?: number
   device_id?: string | null
+  device_online?: boolean
   devices?: Device[]
 }
 
@@ -32,14 +35,24 @@ export interface VitalReading {
   device_id: string
   recorded_at: string
   heart_rate_bpm: number | string | null
+  heart_rate_fused_bpm?: number | string | null
   rr_interval_ms: number | string | null
   spo2: number | string | null
+  spo2_status?: string | null
   pulse_rate_bpm: number | string | null
   perfusion_index: number | string | null
   rhythm_class: string | null
+  arrhythmia_detected?: boolean | null
+  hr_pulse_delta_bpm?: number | string | null
   signal_quality_index: number | string | null
   leads_off: boolean
   finger_detected: boolean
+  request_id?: string | null
+  task_type?: string | null
+  device_timestamp_ms?: number | null
+  t_device_ms?: number | string | null
+  buffered_count?: number | string | null
+  ecg_raw_adc?: number | string | null
   ecg_samples: number[] | null
   ecg_unit?: string | null
   ecg_sample_rate_hz?: number | null

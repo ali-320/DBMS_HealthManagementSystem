@@ -97,7 +97,8 @@ export function DevicesPanel({ devices, patients, onRefresh }: DevicesPanelProps
             Register or Update Device
           </CardTitle>
           <CardDescription>
-            A device sends ECG, SpO2, and pulse data to <code>POST /api/ingest</code> using its device ID.
+            The ESP32-S3 sends ECG, SpO2, and pulse packets to <code>POST /api/v1/telemetry/request</code>. Unknown
+            devices are added automatically. A device is online when a packet arrived in the last 10 seconds.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -106,7 +107,7 @@ export function DevicesPanel({ devices, patients, onRefresh }: DevicesPanelProps
               <Label htmlFor="device_id">Device ID *</Label>
               <Input
                 id="device_id"
-                placeholder="e.g. ECG-001"
+                placeholder="e.g. ESP32S3-BED-04"
                 value={deviceId}
                 onChange={(e) => setDeviceId(e.target.value)}
               />
@@ -167,7 +168,10 @@ export function DevicesPanel({ devices, patients, onRefresh }: DevicesPanelProps
                   </span>
                   <Badge variant={device.status === "online" ? "default" : "outline"}>{device.status}</Badge>
                 </CardTitle>
-                <CardDescription>Last seen: {formatDateTime(device.last_seen)}</CardDescription>
+                <CardDescription>
+                  Last seen: {formatDateTime(device.last_seen)}
+                  {device.patient_name ? ` · Patient: ${device.patient_name}` : ""}
+                </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">

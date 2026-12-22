@@ -2,3 +2,4 @@ HF_data/*.csv
 Pre_Process/*.csv
 *.zip
 *.png
+patient-tracker/*

@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { nowIso, readStore, updateStore, type DeviceRow } from "@/lib/store"
+import { isDeviceOnline, nowIso, readStore, updateStore, type DeviceRow } from "@/lib/store"
 
 export const dynamic = "force-dynamic"
 
@@ -14,6 +14,7 @@ export async function GET() {
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((d) => ({
         ...d,
+        status: isDeviceOnline(d.last_seen) ? ("online" as const) : ("offline" as const),
         patient_name: d.patient_id !== null ? names.get(d.patient_id) ?? null : null,
       }))
 

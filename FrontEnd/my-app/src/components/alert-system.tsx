@@ -38,7 +38,7 @@ export function AlertSystem({ onNewAlerts }: AlertSystemProps) {
     sound: true,
     browserNotifications: true,
     highOnly: false,
-    frequency: 30,
+    frequency: 5,
     volume: 0.5,
   })
   const [activeCount, setActiveCount] = useState(0)
@@ -304,6 +304,7 @@ export function AlertSystem({ onNewAlerts }: AlertSystemProps) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="5">Every 5 seconds</SelectItem>
                   <SelectItem value="10">Every 10 seconds</SelectItem>
                   <SelectItem value="30">Every 30 seconds</SelectItem>
                   <SelectItem value="60">Every minute</SelectItem>

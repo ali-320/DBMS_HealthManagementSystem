@@ -10,6 +10,8 @@ export type Gender = "Male" | "Female" | "Other"
 export interface PatientRow {
   patient_id: number
   full_name: string
+  // ID used on the ESP32 firmware (for example "PATIENT-8812").
+  patient_code: string | null
   age: number | null
   gender: Gender | null
   phone: string | null
@@ -35,15 +37,26 @@ export interface ReadingRow {
   device_id: string
   recorded_at: string
   heart_rate_bpm: number | null
+  heart_rate_fused_bpm: number | null
   rr_interval_ms: number | null
   spo2: number | null
+  spo2_status: string | null
   pulse_rate_bpm: number | null
   perfusion_index: number | null
   rhythm_class: string | null
+  arrhythmia_detected: boolean
+  hr_pulse_delta_bpm: number | null
   signal_quality_index: number | null
   leads_off: boolean
   finger_detected: boolean
-  // ECG waveform window sent by the ESP32 (48 points by default).
+  // Fields from the ESP32-S3 firmware packet (patient-tracker).
+  request_id: string | null
+  task_type: string | null
+  device_timestamp_ms: number | null
+  t_device_ms: number | null
+  buffered_count: number | null
+  ecg_raw_adc: number | null
+  // ECG waveform window sent by the ESP32 (48 points).
   ecg_samples: number[]
   ecg_unit: string
   ecg_sample_rate_hz: number
@@ -111,9 +124,25 @@ function nextCounter(current: number, ids: number[]): number {
 function normalize(raw: Partial<PmsData>): PmsData {
   const base = emptyData()
   const data: PmsData = {
-    patients: Array.isArray(raw.patients) ? raw.patients : [],
+    patients: Array.isArray(raw.patients)
+      ? raw.patients.map((p) => ({ ...p, patient_code: p.patient_code ?? null }))
+      : [],
     devices: Array.isArray(raw.devices) ? raw.devices : [],
-    readings: Array.isArray(raw.readings) ? raw.readings : [],
+    readings: Array.isArray(raw.readings)
+      ? raw.readings.map((r) => ({
+          ...r,
+          heart_rate_fused_bpm: r.heart_rate_fused_bpm ?? null,
+          spo2_status: r.spo2_status ?? null,
+          arrhythmia_detected: r.arrhythmia_detected ?? false,
+          hr_pulse_delta_bpm: r.hr_pulse_delta_bpm ?? null,
+          request_id: r.request_id ?? null,
+          task_type: r.task_type ?? null,
+          device_timestamp_ms: r.device_timestamp_ms ?? null,
+          t_device_ms: r.t_device_ms ?? null,
+          buffered_count: r.buffered_count ?? null,
+          ecg_raw_adc: r.ecg_raw_adc ?? null,
+        }))
+      : [],
     alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
     records: Array.isArray(raw.records) ? raw.records : [],
     counters: { ...base.counters, ...(raw.counters ?? {}) },
@@ -185,4 +214,15 @@ export function safeLimit(value: string | null, fallback = 50, max = 200): numbe
   const parsed = Number.parseInt(value || String(fallback), 10)
   if (Number.isNaN(parsed) || parsed < 1) return fallback
   return Math.min(parsed, max)
+}
+
+// The ESP32-S3 sends a packet every 500 ms. A device is online when its last
+// packet arrived recently. This matches the tracker gateway (4 s in Python).
+export const DEVICE_ONLINE_WINDOW_MS = 10_000
+
+export function isDeviceOnline(lastSeen: string | null, nowMs = Date.now()): boolean {
+  if (!lastSeen) return false
+  const seenMs = new Date(lastSeen).getTime()
+  if (!Number.isFinite(seenMs)) return false
+  return nowMs - seenMs <= DEVICE_ONLINE_WINDOW_MS
 }

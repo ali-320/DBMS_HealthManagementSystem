@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { nowIso, readStore, updateStore, type Gender, type PatientRow } from "@/lib/store"
+import { isDeviceOnline, nowIso, readStore, updateStore, type Gender, type PatientRow } from "@/lib/store"
 
 export const dynamic = "force-dynamic"
 
@@ -31,6 +31,7 @@ export async function GET() {
           last_reading_at: lastReadingAt,
           active_alerts: activeAlerts,
           device_id: latestDevice ? latestDevice.device_id : null,
+          device_online: latestDevice ? isDeviceOnline(latestDevice.last_seen) : false,
         }
       })
 
@@ -56,6 +57,10 @@ export async function POST(request: NextRequest) {
     }
 
     const gender: Gender | null = ["Male", "Female", "Other"].includes(body.gender) ? body.gender : null
+    const patientCode =
+      typeof body.patient_code === "string" && body.patient_code.trim()
+        ? body.patient_code.trim().slice(0, 50)
+        : null
     const phone = typeof body.phone === "string" && body.phone.trim() ? body.phone.trim().slice(0, 30) : null
     const bloodGroup =
       typeof body.blood_group === "string" && body.blood_group.trim() ? body.blood_group.trim().slice(0, 5) : null
@@ -64,11 +69,21 @@ export async function POST(request: NextRequest) {
     const medicalNotes =
       typeof body.medical_notes === "string" && body.medical_notes.trim() ? body.medical_notes.trim() : null
 
-    const patient = await updateStore((data) => {
+    type PatientOutcome = { error: string; status: number } | { patient: PatientRow }
+
+    const outcome = await updateStore<PatientOutcome>((data) => {
+      if (patientCode) {
+        const lower = patientCode.toLowerCase()
+        const clash = data.patients.find((p) => (p.patient_code ?? "").trim().toLowerCase() === lower)
+        if (clash) {
+          return { error: `patient_code "${patientCode}" is already used by patient ${clash.patient_id}`, status: 409 }
+        }
+      }
       const timestamp = nowIso()
       const row: PatientRow = {
         patient_id: data.counters.patient++,
         full_name: fullName,
+        patient_code: patientCode,
         age,
         gender,
         phone,
@@ -79,13 +94,17 @@ export async function POST(request: NextRequest) {
         updated_at: timestamp,
       }
       data.patients.push(row)
-      return row
+      return { patient: row }
     })
+
+    if ("error" in outcome) {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status })
+    }
 
     return NextResponse.json(
       {
-        patient_id: patient.patient_id,
-        full_name: patient.full_name,
+        patient_id: outcome.patient.patient_id,
+        full_name: outcome.patient.full_name,
         message: "Patient created successfully",
       },
       { status: 201 },

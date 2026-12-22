@@ -7,52 +7,63 @@ needed.
 
 ## Features
 
-- Add and search patients, view their profile and medical notes.
+- Add and search patients, view their profile and medical notes. Edit patient details in the patient modal.
 - Add clinical records (notes, diagnoses, prescriptions, observations) by doctors.
-- Register IoT devices and link each device to a patient.
-- Receive device packets over HTTP: `POST /api/ingest`.
-- Store vital readings and the 48-point ECG waveform window for each reading.
+- Receive ESP32-S3 packets over HTTP: `POST /api/v1/telemetry/request` (same packet as the firmware in `patient-tracker/`).
+- Auto-add unknown devices and patients from the packet (match by `patient_code`, for example `PATIENT-8812`).
+- Store vital readings, the 48-point 12-bit ADC ECG window, and firmware fields (task type, request ID, buffer count).
+- Classify rhythm, SpO2 status, signal quality, and fused heart rate with the same rules as the tracker gateway.
 - Automatic alerts from rules on each reading (see below).
-- Live dashboard: latest vitals, ECG waveform chart, recent readings, alert list.
+- Doctor dashboard: live vitals (refresh every 2 s), ECG waveform chart, reading log, alerts, clinical records.
+- `POST /api/ingest` still accepts the older flat packet format.
 
-## IoT device packet format
+## ESP32-S3 packet format
 
-The ESP32 (or a gateway script) sends a JSON packet to `POST /api/ingest`:
+The firmware in `patient-tracker/remote-patient-management-system/firmware/esp32_gateway_client/`
+sends this JSON every 500 ms:
 
 ```json
 {
-  "device_id": "ECG-001",
-  "patient_id": 1,
-  "recorded_at": "2026-12-20T12:00:00Z",
-  "heart_rate_bpm": 78,
-  "rr_interval_ms": 769,
-  "rhythm_class": "Normal Sinus Rhythm",
-  "signal_quality_index": 95,
-  "leads_off": false,
-  "spo2": 98,
-  "pulse_rate_bpm": 79,
-  "perfusion_index": 2.4,
-  "finger_detected": true,
-  "ecg": {
-    "sample_rate_hz": 250,
-    "unit": "mV",
-    "samples": [0.01, -0.02, "... 48 numbers total ..."]
-  }
+  "request_id": "REQ-1",
+  "device_id": "ESP32S3-BED-04",
+  "patient_id": "PATIENT-8812",
+  "timestamp_ms": 12000,
+  "task_type": "ECG_ANALYSIS",
+  "t_device_ms": 4.23,
+  "buffered_count": 0,
+  "measurements": {
+    "ecg_raw_adc": 2054,
+    "ecg_rr_interval_ms": 820.0,
+    "instant_bpm": 73.2,
+    "r_peak_detected": true,
+    "leads_off_detected": false,
+    "max30102_online": true,
+    "finger_detected": true,
+    "ir_raw": 84500,
+    "pulse_bpm": 74.2,
+    "spo2_percent": 98.4,
+    "perfusion_index": 2.15,
+    "ecg_sample_window": [2048, 2060, "... 48 numbers total ..."]
+  },
+  "qos_requirements": { "max_acceptable_delay_ms": 200, "required_memory_mb": 32, "compute_units": 50.0 }
 }
 ```
 
-- `device_id` is required. Register the device first in the Devices tab.
-- `patient_id` is optional if the device is already assigned to a patient.
-- `ecg.samples` must have exactly 48 numbers (the decimated waveform window).
-- `recorded_at` is optional. The server time is used if it is missing.
+- Set `GATEWAY_ENDPOINT` in the firmware to `http://<YOUR_LAPTOP_IP>:3000/api/v1/telemetry/request`.
+- `device_id` is required. Unknown devices are added automatically.
+- `patient_id` can be a numeric patient ID or a text code. The server matches `patient_code` (for example `PATIENT-8812`). If no patient matches, the server creates one with that code, so data is never lost. The doctor can edit the details later.
+- `measurements.ecg_sample_window` must have exactly 48 numbers (12-bit ADC counts, 0..4095, baseline 2048; decimated from 250 Hz to 62.5 Hz).
+- `timestamp_ms` is the device uptime in milliseconds. It is stored as `device_timestamp_ms`, not used as the record time. The server time is used for `recorded_at`.
+- `task_type` is one of `ECG_ANALYSIS`, `PULSE_SPO2_PROCESS`, `VITALS_FUSION`.
+- A device is `online` when its last packet arrived in the last 10 seconds.
 
 ## Alert rules
 
 - `leads_off`: high. Chest electrodes are detached.
-- `low_signal_quality`: medium. SQI below 60.
+- `low_signal_quality`: medium. SQI below 60%.
 - `heart_rate_high` / `heart_rate_low`: high or medium, based on how far the value is from 50-120 bpm.
 - `rr_interval_long` / `rr_interval_short`: high or medium, based on the R-R interval in ms.
-- `arrhythmia`: medium when rhythm is not "Normal Sinus Rhythm" (low if SQI is below 60).
+- `arrhythmia`: medium when the clinical analysis flags an arrhythmia (low if SQI is below 60%). `LEADS_DETACHED` and `ACQUIRING_ECG_SIGNAL` do not create an arrhythmia alert.
 - `spo2_low`: high below 90%, medium below 94% (only when a finger is detected).
 - `perfusion_low`: low when PI is below 0.5%.
 - `finger_not_detected`: low.
@@ -78,25 +89,25 @@ that type.
    npm install
    npm run dev
    ```
-3. Open `http://localhost:3000`:
-   - Add a patient in the Patients tab.
-   - Register a device (for example `ECG-001`) and assign it to the patient in the Devices tab.
-4. Send test data with the simulator from the project root:
+3. Open `http://localhost:3000`. You can add a patient now (set the **Device Patient ID** to `PATIENT-8812`), or let the first device packet create the patient and device automatically.
+4. Point the ESP32-S3 firmware `GATEWAY_ENDPOINT` to `http://<YOUR_LAPTOP_IP>:3000/api/v1/telemetry/request`.
+5. Or send test data with the simulator from the project root (same packet as the firmware, 2 packets per second):
    ```
-   python iot/simulate_device.py --patient-id 1 --device-id ECG-001 --register --count 10
-   python iot/simulate_device.py --patient-id 1 --device-id ECG-001 --abnormal --count 5
+   python iot/simulate_device.py --count 10
+   python iot/simulate_device.py --abnormal --count 5
    ```
-   Add `--register` if the device does not exist yet.
+   Use `--device-id` and `--patient-id` to test other IDs.
 
 ## Project layout
 
 | Folder | Contents |
 |---|---|
-| `FrontEnd/my-app/` | Next.js app: API routes (`src/app/api`), dashboard components (`src/components`), local JSON store (`src/lib/store.ts`), data file (`data/pms.json`). |
+| `FrontEnd/my-app/` | Next.js app: API routes (`src/app/api`), dashboard components (`src/components`), local JSON store (`src/lib/store.ts`), clinical analysis (`src/lib/clinical.ts`), data file (`data/pms.json`). |
+| `patient-tracker/` | ESP32-S3 firmware and the LFNS admin gateway. Reference code only; the doctor frontend does not change it. |
 | `HF_data/` | Old hospital dataset scripts, plus `pms_schema.sql` (future PMS/IoT schema, not used yet). |
 | `Pre_Process/` | Old training-data preparation script. |
 | `models/` | Old AI model training script and saved model files. |
-| `iot/` | `simulate_device.py`, a test sender for the IoT ingest endpoint. |
+| `iot/` | `simulate_device.py`, a test sender that copies the ESP32-S3 packet. |
 
 The old hospital heart dataset code (`Pre_Process/`, `models/`, `ai_health_prototype_2`
 database) is not used by the PMS dashboard now. Keep it for reference.

@@ -18,6 +18,7 @@ interface AddPatientDialogProps {
 
 const EMPTY_FORM = {
   full_name: "",
+  patient_code: "",
   age: "",
   gender: "",
   phone: "",
@@ -48,6 +49,7 @@ export function AddPatientDialog({ open, onOpenChange, onCreated }: AddPatientDi
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           full_name: form.full_name,
+          patient_code: form.patient_code,
           age: form.age === "" ? null : Number(form.age),
           gender: form.gender || null,
           phone: form.phone,
@@ -78,7 +80,9 @@ export function AddPatientDialog({ open, onOpenChange, onCreated }: AddPatientDi
       <DialogContent className="max-w-lg max-h-[90vh]">
         <DialogHeader>
           <DialogTitle>Add New Patient</DialogTitle>
-          <DialogDescription>Enter the patient details. A CIED or ECG monitor can be linked later.</DialogDescription>
+          <DialogDescription>
+            Enter the patient details. Set the device patient ID to match PATIENT_ID in the ESP32 firmware.
+          </DialogDescription>
         </DialogHeader>
 
         <ScrollArea className="max-h-[65vh] pr-4">
@@ -92,6 +96,19 @@ export function AddPatientDialog({ open, onOpenChange, onCreated }: AddPatientDi
                 placeholder="Patient full name"
                 required
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="patient_code">Device Patient ID (optional)</Label>
+              <Input
+                id="patient_code"
+                value={form.patient_code}
+                onChange={(e) => update("patient_code", e.target.value)}
+                placeholder="e.g. PATIENT-8812"
+              />
+              <p className="text-xs text-muted-foreground">
+                Match this to PATIENT_ID in the ESP32 firmware. Leave it empty if you link a device in the Devices tab.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-4">

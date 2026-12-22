@@ -62,7 +62,7 @@ export default function PatientManagementSystem() {
 
   useEffect(() => {
     fetchAll().finally(() => setLoading(false))
-    const interval = setInterval(fetchAll, 15000)
+    const interval = setInterval(fetchAll, 5000)
     return () => clearInterval(interval)
   }, [fetchAll])
 
@@ -72,6 +72,7 @@ export default function PatientManagementSystem() {
     return (
       patient.full_name.toLowerCase().includes(term) ||
       String(patient.patient_id).includes(term) ||
+      (patient.patient_code || "").toLowerCase().includes(term) ||
       (patient.phone || "").toLowerCase().includes(term)
     )
   })
@@ -109,7 +110,9 @@ export default function PatientManagementSystem() {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h1 className="text-3xl font-bold text-gray-900 mb-2">Patient Management System</h1>
-              <p className="text-gray-600">Manage patients, live ECG/SpO2 device data, clinical records, and alerts</p>
+              <p className="text-gray-600">
+                Doctor dashboard for live ECG and SpO2 monitoring, alerts, and patient clinical records
+              </p>
             </div>
             <AlertSystem onNewAlerts={fetchAll} />
           </div>
@@ -222,9 +225,10 @@ export default function PatientManagementSystem() {
                             <Badge variant="destructive">{patient.active_alerts} active alert{patient.active_alerts === 1 ? "" : "s"}</Badge>
                           ) : null}
                           {patient.device_id ? (
-                            <Badge variant="outline">
+                            <Badge variant={patient.device_online ? "default" : "outline"}>
                               <Cpu className="h-3 w-3" />
                               {patient.device_id}
+                              {patient.device_online ? " · online" : ""}
                             </Badge>
                           ) : (
                             <Badge variant="outline">No device</Badge>
@@ -237,6 +241,7 @@ export default function PatientManagementSystem() {
                       </CardTitle>
                       <CardDescription>
                         {[
+                          patient.patient_code ? `Code ${patient.patient_code}` : null,
                           patient.age !== null ? `${patient.age} years` : null,
                           patient.gender,
                           patient.phone,

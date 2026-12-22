@@ -8,13 +8,15 @@ This file is a concise technical map of the repo. Read it before you change code
 - Stack: Next.js 15.4.6 (App Router), React 19, TypeScript 5, Tailwind 4, shadcn-style UI components, `recharts`, `sonner`.
 - **Storage is a local JSON file, not a database.** `mysql2` was removed. Frontend code has no SQL. There are no DB env vars for the app.
 - New code: `src/lib/store.ts` reads/writes `FrontEnd/my-app/data/pms.json` (folder is gitignored and created on demand).
-- Device transport: HTTP `POST /api/ingest` with JSON. No MQTT, no WebSocket, no auth.
+- Device transport: HTTP `POST /api/v1/telemetry/request` with the ESP32-S3 packet shape from `patient-tracker/` (nested `measurements`, 48-point 12-bit `ecg_sample_window`, 2 Hz). `POST /api/ingest` also accepts the older flat packet (`ecg.samples`). No MQTT, no WebSocket, no auth.
+- `patient-tracker/` (firmware, LFNS gateway/admin dashboard) is the source of the packet format and clinical rules. Do not modify it. The doctor frontend does not use its fog-node logic or admin controls.
 - Old dataset pipeline (`HF_data/*.py`, `Pre_Process/`, `models/`, old DB `ai_health_prototype_2`) is **intentionally left in place and untouched** except env-var/path fixes. Do not drop or modify old tables.
 - `HF_data/pms_schema.sql` stays as a plan for a future MySQL database. The app does not use it.
 - Working tree changes are **uncommitted** on branch `main`.
 - Verification status:
-  - `npm run build` in `FrontEnd/my-app` passes (compile, lint, typecheck, 7 static pages).
-  - Runtime API flow was tested with `next start -p 3100`, curl, and `iot/simulate_device.py`: patient create, device register/patch/delete, ingest normal + `--abnormal`, alert dedupe, alert acknowledge, records add/list, patient patch/delete, 400 on 3 ECG samples, 404 on unknown device. All worked.
+  - `npm run build` in `FrontEnd/my-app` passes (compile, lint, typecheck, all routes including `POST /api/v1/telemetry/request`).
+  - Runtime API flow was tested with `next start -p 3100`, curl, and the updated `iot/simulate_device.py` (ESP32-S3 packet, 2 Hz): first packet auto-created patient `PATIENT-8812` + device `ESP32S3-BED-04`; readings stored 48 ADC samples, task type, request ID, SQI%, rhythm/SpO2 labels, fused HR; `--abnormal` packets created alerts and dedupe worked; device status went offline after the 10 s window; patient PATCH/duplicate `patient_code` -> 409; bad window (47 points) -> 400; legacy flat `POST /api/ingest` -> 201; second device/patient auto-provisioned; test rows were removed and the existing user data was kept.
+  - Earlier flow also tested: patient create, device register/patch/delete, alert acknowledge, records add/list, patient delete, 404 on unknown device.
   - UI pages were **not** viewed in a browser (no Chrome in this environment). Layout and charts need a visual check.
 
 ## Repo map
@@ -29,15 +31,18 @@ Pre_Process/
 models/
   model_create_2.py, _2 model artifacts (.h5, .pkl)   Old model training (env vars, Path(__file__) root)
 iot/
-  simulate_device.py        Stdlib-only simulator for POST /api/ingest
+  simulate_device.py        Stdlib-only simulator sending the ESP32-S3 packet to /api/v1/telemetry/request
 docs/
   FOR_HUMANS.md, FOR_AI.md  This doc and the human guide
+patient-tracker/            Untouched reference: ESP32-S3 firmware + LFNS gateway/admin dashboard
 FrontEnd/my-app/
-  src/lib/store.ts          JSON store: types, readStore, updateStore, nowIso, safeLimit
+  src/lib/store.ts          JSON store: types, readStore, updateStore, nowIso, safeLimit, isDeviceOnline
+  src/lib/clinical.ts       analyzeVitals() mirroring fog_runtime._execute_clinical_analysis (rhythm, SpO2 status, SQI, fused HR)
+  src/lib/ingest.ts         Shared packet parser/storage for both packet formats; auto-provisions tracker devices/patients
   src/lib/iot-alerts.ts     assessReading(reading) -> AlertRule[] (pure rule engine)
   src/lib/type.ts           Shared TS types: Patient, Device, VitalReading, AlertItem, ClinicalRecord
-  src/lib/format.ts         Display formatters
-  src/app/page.tsx          Dashboard: Patients / Alerts / Devices tabs, 15s polling
+  src/lib/format.ts         Display formatters (ISO dates, rhythm/SpO2 labels, ms time)
+  src/app/page.tsx          Dashboard: Patients / Alerts / Devices tabs, 5s polling
   src/app/layout.tsx        System fonts (no next/font Google Fonts; build works offline)
   src/app/api/...           Route handlers (see API contract)
   src/components/
@@ -63,68 +68,85 @@ Deleted in the conversion (do not re-add): `src/lib/db.ts`, `.env.example`, `.en
 
 ### Row shapes
 
-- `PatientRow`: `patient_id`, `full_name`, `age`, `gender` ("Male"|"Female"|"Other"|null), `phone`, `blood_group`, `address`, `medical_notes`, `created_at`, `updated_at`.
-- `DeviceRow`: `device_id`, `device_name`, `patient_id` (null or patient), `status` ("online"|"offline"), `last_seen` (ISO or null), `created_at`. One device maps to at most one patient.
-- `ReadingRow`: `reading_id`, `patient_id`, `device_id`, `recorded_at`, `heart_rate_bpm`, `rr_interval_ms`, `spo2`, `pulse_rate_bpm`, `perfusion_index`, `rhythm_class`, `signal_quality_index`, `leads_off`, `finger_detected`, ECG fields above, `created_at`.
+- `PatientRow`: `patient_id`, `full_name`, `patient_code` (text ID used by the firmware, e.g. `PATIENT-8812`, or null; unique case-insensitive), `age`, `gender` ("Male"|"Female"|"Other"|null), `phone`, `blood_group`, `address`, `medical_notes`, `created_at`, `updated_at`.
+- `DeviceRow`: `device_id`, `device_name`, `patient_id` (null or patient), `status` ("online"|"offline"), `last_seen` (ISO or null), `created_at`. One device maps to at most one patient. API reads derive online status from `last_seen` with a 10 s window (`isDeviceOnline`); stored `status` is still set to `online` on ingest.
+- `ReadingRow`: `reading_id`, `patient_id`, `device_id`, `recorded_at`, `heart_rate_bpm` (ECG edge rate), `heart_rate_fused_bpm`, `rr_interval_ms`, `spo2`, `spo2_status`, `pulse_rate_bpm`, `perfusion_index`, `rhythm_class`, `arrhythmia_detected`, `hr_pulse_delta_bpm`, `signal_quality_index` (0-100), `leads_off`, `finger_detected`, firmware fields `request_id`, `task_type`, `device_timestamp_ms`, `t_device_ms`, `buffered_count`, `ecg_raw_adc`, ECG fields above (`ecg_unit` "ADC" and rate 62.5 for tracker packets), `created_at`.
 - `AlertRow`: `alert_id`, `patient_id`, `reading_id` (number|null), `alert_type`, `severity` ("low"|"medium"|"high"), `message`, `details` (object|null), `acknowledged`, `created_at`.
 - `ClinicalRecordRow`: `record_id`, `patient_id`, `doctor_name`, `record_type` (default "note"), `title`, `notes`, `created_at`.
+- `normalize()` fills missing `patient_code` (null) and new reading fields so old data files still load.
 
 ## API contract
 
 All handlers return JSON. Errors use `{ error: string }` with 400/404/500. GET routes set `export const dynamic = "force-dynamic"`. Dynamic route `params` is a `Promise` in Next 15 and must be awaited. No env vars or setup are needed.
 
-- `GET /api/patients` — patients sorted newest first, with `reading_count`, `last_reading_at`, `active_alerts`, `device_id` (device with newest `last_seen` for that patient, or null).
-- `POST /api/patients` — body: `full_name` (required), `age` (0-130), `gender`, `phone`, `blood_group`, `address`, `medical_notes`. Returns 201 `{ patient_id, full_name, message }`.
-- `GET /api/patients/[id]` — patient fields plus `reading_count`, `active_alerts`, `devices` (`device_id`, `device_name`, `status`, `last_seen`, sorted by `last_seen` desc); 404 if not found.
-- `PATCH /api/patients/[id]` — updates only sent fields among `full_name`, `age`, `gender`, `phone`, `blood_group`, `address`, `medical_notes`; 400 if no valid fields. `DELETE /api/patients/[id]` removes readings, alerts, records for the patient and sets assigned devices' `patient_id` to null.
-- `GET /api/patients/[id]/readings?limit=20` — newest-first readings including `ecg_samples`, `ecg_unit`, `ecg_sample_rate_hz`, `ecg_points`. `limit` clamped by `safeLimit`.
+- `GET /api/patients` — patients sorted newest first, with `reading_count`, `last_reading_at`, `active_alerts`, `device_id` (device with newest `last_seen` for that patient, or null), `device_online` (10 s window).
+- `POST /api/patients` — body: `full_name` (required), `patient_code` (optional text ID, unique case-insensitive, duplicate -> 409), `age` (0-130), `gender`, `phone`, `blood_group`, `address`, `medical_notes`. Returns 201 `{ patient_id, full_name, message }`.
+- `GET /api/patients/[id]` — patient fields plus `reading_count`, `active_alerts`, `devices` (`device_id`, `device_name`, `status` derived from `last_seen`, `last_seen`, sorted by `last_seen` desc); 404 if not found.
+- `PATCH /api/patients/[id]` — updates only sent fields among `full_name`, `patient_code` (empty/null clears it; duplicate -> 409), `age`, `gender`, `phone`, `blood_group`, `address`, `medical_notes`; 400 if no valid fields. `DELETE /api/patients/[id]` removes readings, alerts, records for the patient and sets assigned devices' `patient_id` to null.
+- `GET /api/patients/[id]/readings?limit=20` — newest-first full `ReadingRow` objects (includes tracker fields and ECG window). `limit` clamped by `safeLimit`.
 - `GET /api/patients/[id]/records`, `POST /api/patients/[id]/records` — record fields: `doctor_name`, `record_type`, `title` (required), `notes`. Returns 201 `{ record_id, patient_id, message }`; 404 for unknown patient.
 - `GET /api/alerts?acknowledged=false&patient_id=1&limit=50` — alerts newest first with `patient_name`. `acknowledged=true/false` exact filter; omit for all.
 - `PATCH /api/alerts/[id]` — body optional `{ acknowledged?: boolean }` (default true). Returns 404 if not found.
-- `GET /api/devices` — devices newest first with `patient_name`.
+- `GET /api/devices` — devices newest first with `patient_name`; `status` derived from `last_seen` (10 s window).
 - `POST /api/devices` — body `{ device_id (required), device_name?, patient_id? }`. Upsert: existing device keeps old `device_name` if new name is empty/null, and `patient_id` is always overwritten (null unassigns). New devices start `status: "offline"`, `last_seen: null`. Unknown patient -> 404. Returns 201 `{ device_id, message: "Device saved" }`.
 - `PATCH /api/devices/[device_id]` — body `{ device_name?, patient_id? }`; `patient_id: null` or `""` removes the assignment; unknown patient -> 404; 400 if no valid fields.
 - `DELETE /api/devices/[device_id]` — removes the device and its readings; alerts that pointed at those readings get `reading_id: null`. 404 if not found.
-- `POST /api/ingest` — device packet intake (below).
+- `POST /api/v1/telemetry/request` — ESP32-S3 firmware packet intake (below). Returns the stored reading ACK with `status: "OK"`, `request_id`/`reading_id`, `patient_id`, `device_id`, `rhythm`, `rhythm_class`, `spo2_status`, `alerts_created`.
+- `POST /api/ingest` — same handler; accepts the nested tracker packet and the older flat packet.
 - `GET /api/alert_sound` — generated WAV beep for the alert sound.
 
-## Ingest flow (`POST /api/ingest`)
+## Ingest flow (`src/lib/ingest.ts`, used by both ingest routes)
+
+Packet shape detection: a body with a `measurements` key is a tracker packet; otherwise it is the legacy flat packet.
 
 1. Parse JSON object body; invalid JSON or non-object -> 400.
-2. `device_id` required non-empty string -> else 400.
-3. `ecg.samples` must be an array of exactly 48 finite numbers -> else 400 with message. `ecg.sample_rate_hz` defaults 250 (rounded); `ecg.unit` defaults "mV", trimmed to 16 chars.
-4. `recorded_at` optional ISO date; invalid -> 400; missing -> server time. `patient_id` if sent must be an integer.
-5. Inside `updateStore`:
-   - Find device; unknown -> 404.
-   - `patient_id` = body `patient_id` or device's assigned patient; none -> 400.
-   - Check patient exists -> 404.
-   - Append `ReadingRow` (booleans normalized with `toBool`, defaults `leads_off=false`, `finger_detected=true`; `ecg_points` = samples length).
-   - Set device `status="online"`, `last_seen` = same timestamp.
-   - Run `assessReading(reading)`; skip any `alert_type` already unacknowledged for the patient; append new `AlertRow`s; collect `alerts_created`.
-6. Response 201: `{ message: "Reading stored", reading_id, waveform_id, patient_id, alerts_created }` where `waveform_id` equals `reading_id` (kept for compatibility; waveform is stored inside the reading).
+2. `device_id` required non-empty string -> else 400 (trimmed to 64 chars).
+3. Tracker path (`measurements` object):
+   - `measurements.ecg_sample_window` must be an array of exactly 48 finite numbers -> else 400. `ecg_unit="ADC"`, `ecg_sample_rate_hz=62.5`, `ecg_points=48`.
+   - Map vitals: `instant_bpm` -> `heart_rate_bpm` (null if `<=1` or leads off), `ecg_rr_interval_ms` -> `rr_interval_ms`, `spo2_percent` -> `spo2`, `pulse_bpm` -> `pulse_rate_bpm`, `perfusion_index`, `leads_off_detected` -> `leads_off`, `finger_detected`, `ecg_raw_adc`. If `finger_detected` is false, SpO2/pulse/PI are stored null. `rr_interval_ms` is null when leads off.
+   - Run `analyzeVitals()` (`src/lib/clinical.ts`): sets `rhythm_class`, `arrhythmia_detected`, `spo2_status`, `signal_quality_index` (0-100), `heart_rate_fused_bpm`, `hr_pulse_delta_bpm`.
+   - Store `request_id`, `task_type` (default/unknown -> `ECG_ANALYSIS`), `device_timestamp_ms` from `timestamp_ms` (uptime, not wall time), `t_device_ms`, `buffered_count`, `ecg_raw_adc`.
+   - `recorded_at` is server time unless a valid ISO `recorded_at` is sent.
+   - Inside `updateStore`: auto-create unknown device (`device_name=null`, assigned to resolved patient). Resolve patient in this order: numeric `patient_id` (number or digit string), `patient_code` (case-insensitive), existing device assignment, else auto-create patient (`full_name` = raw ref, `patient_code` = ref, note "Created automatically from device telemetry."). No ref and no device assignment -> 400. Device is assigned to the resolved patient, `status="online"`, `last_seen` = timestamp.
+4. Legacy path (`/api/ingest` without `measurements`):
+   - `ecg.samples` must be an array of exactly 48 finite numbers -> else 400. `ecg.unit` default "mV"; `ecg.sample_rate_hz` default 250.
+   - `recorded_at` optional ISO; invalid -> 400; missing -> server time. `patient_id` if sent must be an integer.
+   - Unknown device -> 404. `patient_id` = body id or device's assigned patient; none -> 400; unknown patient -> 404. No auto-create.
+   - Fields map directly from the flat body; `arrhythmia_detected` = rhythm set and not a normal rhythm; tracker-only fields stay null.
+5. Both paths: append `ReadingRow`, run `assessReading(reading)`, skip any `alert_type` already unacknowledged for the patient, append new `AlertRow`s, collect `alerts_created`.
+6. Response 201: `{ status: "OK", message: "Reading stored", reading_id, waveform_id, patient_id, device_id, rhythm, rhythm_class, spo2_status, alerts_created }` where `waveform_id` equals `reading_id`.
+
+## Clinical analysis (`src/lib/clinical.ts`)
+
+Mirrors `patient-tracker/remote-patient-management-system/core/fog_runtime.py::_execute_clinical_analysis` (SQI is returned as 0-100 instead of 0-1):
+
+- Rhythm: `LEADS_DETACHED`; `ACQUIRING_ECG_SIGNAL` if ECG bpm <= 1; `SINUS_BRADYCARDIA` if < 60 (arrhythmia if < 50); `SINUS_TACHYCARDIA` if > 100 (arrhythmia if > 120); else `NORMAL_SINUS_RHYTHM`.
+- SpO2 status: `MAX30102_I2C_DISCONNECTED`, `AWAITING_FINGER_CONTACT` (no finger or SpO2 <= 1), `NORMAL_OXYGENATION` (>= 95), `MILD_HYPOXEMIA` (>= 90), `HYPOXIA_ALERT` (< 90).
+- SQI: 0.25 base + 0.40 if ECG not off and window peak-to-peak > 80 + 0.35 if finger and PI > 0.2; cap 0.99; × 100, rounded.
+- Fused HR: `0.6*ECG + 0.4*pulse` when both valid; else the valid one; else null. `hr_pulse_delta_bpm = |ECG - pulse|`.
 
 ## Alert rules (`src/lib/iot-alerts.ts`)
 
 Pure function `assessReading(reading: IngestReading)` returns drafts `{ alert_type, severity, message, details }`. Checks run only when the related field is non-null (except leads_off/finger checks):
 
 - `leads_off`: high.
-- `low_signal_quality`: medium if SQI < 60.
+- `low_signal_quality`: medium if SQI < 60 (percent).
 - `heart_rate_high`: medium if HR > 120, high if HR > 150.
 - `heart_rate_low`: medium if HR < 50, high if HR < 40.
 - `rr_interval_long`: medium if > 1200 ms, high if > 1500 ms.
 - `rr_interval_short`: medium if < 300 ms.
-- `arrhythmia`: if rhythm is set and not normal ("normal sinus rhythm", "normal", "nsr", "sinus rhythm"); medium, or low when SQI < 60.
+- `arrhythmia`: rhythm is set, not normal (normal names plus underscore form `normal_sinus_rhythm`), not `LEADS_DETACHED`/`ACQUIRING_ECG_SIGNAL`, and `arrhythmia_detected` is true (undefined counts as true for legacy callers); medium, or low when SQI < 60.
 - `spo2_low` (only if finger detected): medium if < 94, high if < 90.
 - `perfusion_low`: low if < 0.5.
 - `finger_not_detected`: low if false.
 
-Dedupe lives in the ingest route: an alert type is skipped while the patient has an unacknowledged alert of that type. After acknowledgment, the next matching reading creates a new alert.
+Dedupe lives in `ingest.ts`: an alert type is skipped while the patient has an unacknowledged alert of that type. After acknowledgment, the next matching reading creates a new alert.
 
 ## Frontend behavior
 
-- `page.tsx`: polls `/api/patients`, `/api/alerts?limit=100`, `/api/devices` every 15s. Patients / Alerts / Devices tabs. Add patient dialog, patient details modal, alerts panel, devices panel.
-- `patient-details-modal.tsx`: polls `/api/patients/[id]/readings?limit=20` and `/api/alerts?patient_id=...` every 5s; shows live vitals cards, recharts ECG waveform chart (first row is newest reading), readings table, clinical records form/list, alerts, and profile.
-- `alert-system.tsx`: polls `/api/alerts?acknowledged=false&limit=50`; toasts with sonner, plays `/api/alert_sound` beep, optional browser notification. Acknowledges via `PATCH /api/alerts/[id]`.
+- `page.tsx`: polls `/api/patients`, `/api/alerts?limit=100`, `/api/devices` every 5s. Patients / Alerts / Devices tabs. Add patient dialog (has optional `patient_code`), patient details modal, alerts panel, devices panel. Patient badge shows device online state; search also matches `patient_code`.
+- `patient-details-modal.tsx`: polls `/api/patients/[id]/readings?limit=30` and the patient every 2s (firmware sends 2 Hz), alerts every 5s. Shows live vitals cards (ECG HR, fused HR, RR, SpO2 + status, pulse, PI, rhythm label, arrhythmia flag, SQI, HR/pulse delta, contacts), buffered-packet warning, recharts ECG chart (plots 12-bit ADC values for tracker packets; first row is newest reading), reading log with ms time/task/fused HR, clinical records form/list, alerts, and profile with **Edit Details** form (`PATCH /api/patients/[id]`).
+- `alert-system.tsx`: polls `/api/alerts?acknowledged=false&limit=50` every 5s by default (options 5/10/30/60/300s); toasts with sonner, plays `/api/alert_sound` beep, optional browser notification. Acknowledges via `PATCH /api/alerts/[id]`.
 - No auth anywhere. API routes are open; this is intentional for now.
 
 ## Python fixes in legacy scripts
@@ -139,11 +161,12 @@ Dedupe lives in the ingest route: an alert type is skipped while the patient has
 - Use `store.ts` helpers for all data access and `updateStore` for mutations; never keep a long-lived copy of data across requests.
 - Keep old dataset files; user deferred old-data integration ("Ignore for it now, we will discuss it later").
 - Git: `data/` and `.env*` are ignored under `FrontEnd/my-app`; root `.gitignore` ignores `HF_data/*.csv`, `Pre_Process/*.csv`, `*.zip`, `*.png`. Remote is `origin` (GitHub); push uses a fine-grained token with **Contents: Read and write** for this repo, or SSH.
+- `patient-tracker/` is reference code only. Do not edit it for frontend tasks; the user asked us to leave it untouched.
 - No MySQL, Chrome, or E2E tools in the build environment. API tests can run with `next start` + curl + simulator.
 
 ## Open work / next steps
 
 1. Open the dashboard in a browser and check the layout, ECG chart, alerts, and record forms visually.
-2. Later: move from JSON to MySQL if the user asks. `HF_data/pms_schema.sql` is the starting point; keep API response shapes the same so the UI does not change.
+2. Later: move from JSON to MySQL if the user asks. `HF_data/pms_schema.sql` is the starting point; keep API response shapes the same so the UI does not change (new tracker fields would need columns).
 3. Later: integrate old dataset/AI models if the user asks. No login unless requested.
-4. Possible future work: auth/roles, device offline timeout (status becomes `online` on ingest; nothing flips it back to `offline`), real audio file for alerts, pruning old readings from `pms.json`, pagination, tests.
+4. Possible future work: auth/roles, real audio file for alerts, pruning old readings from `pms.json` (2 Hz fills it fast), pagination, tests, optional LFNS/fog status display if the user wants it on the doctor side.
