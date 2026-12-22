@@ -12,14 +12,17 @@ import { PatientDetailsModal } from "@/components/patient-details-modal"
 import { AddPatientDialog } from "@/components/add-patient-dialog"
 import { AlertsPanel } from "@/components/alerts-panel"
 import { DevicesPanel } from "@/components/devices-panel"
+import { MonitoringPanel } from "@/components/monitoring-panel"
 import { AlertSystem } from "@/components/alert-system"
-import type { AlertItem, Device, Patient } from "@/lib/type"
+import type { AlertItem, Device, MonitoringDevice, Patient } from "@/lib/type"
 import { formatDateTime } from "@/lib/format"
 
 export default function PatientManagementSystem() {
   const [patients, setPatients] = useState<Patient[]>([])
   const [alerts, setAlerts] = useState<AlertItem[]>([])
   const [devices, setDevices] = useState<Device[]>([])
+  const [monitoringDevices, setMonitoringDevices] = useState<MonitoringDevice[]>([])
+  const [activeTab, setActiveTab] = useState("patients")
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null)
@@ -56,15 +59,49 @@ export default function PatientManagementSystem() {
     }
   }, [])
 
+  const fetchMonitoring = useCallback(async () => {
+    try {
+      const response = await fetch("/api/monitoring")
+      if (!response.ok) return
+      setMonitoringDevices(await response.json())
+    } catch (error) {
+      console.error("Error fetching monitoring devices:", error)
+    }
+  }, [])
+
   const fetchAll = useCallback(async () => {
-    await Promise.all([fetchPatients(), fetchAlerts(), fetchDevices()])
-  }, [fetchPatients, fetchAlerts, fetchDevices])
+    await Promise.all([fetchPatients(), fetchAlerts(), fetchDevices(), fetchMonitoring()])
+  }, [fetchPatients, fetchAlerts, fetchDevices, fetchMonitoring])
 
   useEffect(() => {
     fetchAll().finally(() => setLoading(false))
     const interval = setInterval(fetchAll, 5000)
     return () => clearInterval(interval)
   }, [fetchAll])
+
+  // Open a tab from the URL, for example /?tab=monitoring after leaving a device page.
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab")
+    if (tab && ["patients", "monitoring", "alerts", "devices"].includes(tab)) {
+      setActiveTab(tab)
+    }
+  }, [])
+
+  // Device cards show live vitals, so refresh them faster while the Monitoring tab is open.
+  useEffect(() => {
+    if (activeTab !== "monitoring") return
+    fetchMonitoring()
+    const interval = setInterval(fetchMonitoring, 2000)
+    return () => clearInterval(interval)
+  }, [activeTab, fetchMonitoring])
+
+  const handleTabChange = (value: string) => {
+    setActiveTab(value)
+    const url = new URL(window.location.href)
+    if (value === "patients") url.searchParams.delete("tab")
+    else url.searchParams.set("tab", value)
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
+  }
 
   const filteredPatients = patients.filter((patient) => {
     const term = searchTerm.trim().toLowerCase()
@@ -167,9 +204,10 @@ export default function PatientManagementSystem() {
         </div>
 
         {/* Main tabs */}
-        <Tabs defaultValue="patients" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-3">
+        <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6">
+          <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="patients">Patients</TabsTrigger>
+            <TabsTrigger value="monitoring">Monitoring</TabsTrigger>
             <TabsTrigger value="alerts">Alerts ({activeAlerts.length})</TabsTrigger>
             <TabsTrigger value="devices">Devices ({devices.length})</TabsTrigger>
           </TabsList>
@@ -260,6 +298,11 @@ export default function PatientManagementSystem() {
                 ))
               )}
             </div>
+          </TabsContent>
+
+          {/* ===== Monitoring ===== */}
+          <TabsContent value="monitoring" className="space-y-6">
+            <MonitoringPanel devices={monitoringDevices} />
           </TabsContent>
 
           {/* ===== Alerts ===== */}

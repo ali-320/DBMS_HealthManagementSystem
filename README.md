@@ -14,7 +14,7 @@ needed.
 - Store vital readings, the 48-point 12-bit ADC ECG window, and firmware fields (task type, request ID, buffer count).
 - Classify rhythm, SpO2 status, signal quality, and fused heart rate with the same rules as the tracker gateway.
 - Automatic alerts from rules on each reading (see below).
-- Doctor dashboard: live vitals (refresh every 2 s), ECG waveform chart, reading log, alerts, clinical records.
+- Doctor dashboard tabs: Patients, Monitoring, Alerts, and Devices. Monitoring shows one card per ESP32 device (device name, patient name, live vitals). Click a card to open a device page with live vitals, ECG waveform, patient details, reading history, and clinical records. Live data refreshes every 2 s.
 - `POST /api/ingest` still accepts the older flat packet format.
 
 ## ESP32-S3 packet format

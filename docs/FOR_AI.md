@@ -34,20 +34,22 @@ iot/
   simulate_device.py        Stdlib-only simulator sending the ESP32-S3 packet to /api/v1/telemetry/request
 docs/
   FOR_HUMANS.md, FOR_AI.md  This doc and the human guide
-patient-tracker/            Untouched reference: ESP32-S3 firmware + LFNS gateway/admin dashboard
+patient-tracker/            Separate Git repo: ESP32-S3 firmware + LFNS gateway/admin dashboard (edit only for tracker tasks)
 FrontEnd/my-app/
   src/lib/store.ts          JSON store: types, readStore, updateStore, nowIso, safeLimit, isDeviceOnline
   src/lib/clinical.ts       analyzeVitals() mirroring fog_runtime._execute_clinical_analysis (rhythm, SpO2 status, SQI, fused HR)
   src/lib/ingest.ts         Shared packet parser/storage for both packet formats; auto-provisions tracker devices/patients
   src/lib/iot-alerts.ts     assessReading(reading) -> AlertRule[] (pure rule engine)
-  src/lib/type.ts           Shared TS types: Patient, Device, VitalReading, AlertItem, ClinicalRecord
+  src/lib/type.ts           Shared TS types: Patient, Device, VitalReading, MonitoringDevice, AlertItem, ClinicalRecord
   src/lib/format.ts         Display formatters (ISO dates, rhythm/SpO2 labels, ms time)
-  src/app/page.tsx          Dashboard: Patients / Alerts / Devices tabs, 5s polling
+  src/lib/monitoring.ts     buildMonitoringDevices(): device cards with status, patient, latest reading
+  src/app/page.tsx          Dashboard: Patients / Monitoring / Alerts / Devices tabs, 5s polling (2s for Monitoring)
+  src/app/monitoring/[deviceId]/page.tsx  Device page: live vitals, ECG chart, patient details, reading history, clinical records
   src/app/layout.tsx        System fonts (no next/font Google Fonts; build works offline)
   src/app/api/...           Route handlers (see API contract)
   src/components/
     add-patient-dialog.tsx, patient-details-modal.tsx, alerts-panel.tsx,
-    devices-panel.tsx, alert-system.tsx
+    devices-panel.tsx, monitoring-panel.tsx, alert-system.tsx
     ui/*                    shadcn-style primitives
   data/pms.json             Runtime data file (created on first write, gitignored)
 ```
@@ -91,6 +93,8 @@ All handlers return JSON. Errors use `{ error: string }` with 400/404/500. GET r
 - `POST /api/devices` — body `{ device_id (required), device_name?, patient_id? }`. Upsert: existing device keeps old `device_name` if new name is empty/null, and `patient_id` is always overwritten (null unassigns). New devices start `status: "offline"`, `last_seen: null`. Unknown patient -> 404. Returns 201 `{ device_id, message: "Device saved" }`.
 - `PATCH /api/devices/[device_id]` — body `{ device_name?, patient_id? }`; `patient_id: null` or `""` removes the assignment; unknown patient -> 404; 400 if no valid fields.
 - `DELETE /api/devices/[device_id]` — removes the device and its readings; alerts that pointed at those readings get `reading_id: null`. 404 if not found.
+- `GET /api/monitoring` — every device with `status`, resolved `patient_id`/`patient_name`/`patient_code` (assigned patient, else the patient of the device's latest reading), and `latest_reading`; online devices first.
+- `GET /api/monitoring/[deviceId]` — one entry from the same builder; 404 if unknown.
 - `POST /api/v1/telemetry/request` — ESP32-S3 firmware packet intake (below). Returns the stored reading ACK with `status: "OK"`, `request_id`/`reading_id`, `patient_id`, `device_id`, `rhythm`, `rhythm_class`, `spo2_status`, `alerts_created`.
 - `POST /api/ingest` — same handler; accepts the nested tracker packet and the older flat packet.
 - `GET /api/alert_sound` — generated WAV beep for the alert sound.
@@ -144,7 +148,9 @@ Dedupe lives in `ingest.ts`: an alert type is skipped while the patient has an u
 
 ## Frontend behavior
 
-- `page.tsx`: polls `/api/patients`, `/api/alerts?limit=100`, `/api/devices` every 5s. Patients / Alerts / Devices tabs. Add patient dialog (has optional `patient_code`), patient details modal, alerts panel, devices panel. Patient badge shows device online state; search also matches `patient_code`.
+- `page.tsx`: polls `/api/patients`, `/api/alerts?limit=100`, `/api/devices`, `/api/monitoring` every 5s (Monitoring tab polls `/api/monitoring` every 2s). Controlled tabs: Patients / Monitoring / Alerts / Devices; `?tab=<name>` selects a tab and tab changes update the URL. Add patient dialog (has optional `patient_code`), patient details modal, alerts panel, devices panel, monitoring panel. Patient badge shows device online state; search also matches `patient_code`.
+- `monitoring-panel.tsx`: one card per ESP32 device with device name, patient name, online badge, ECG HR, fused HR, SpO2, pulse, ECG sparkline, rhythm, SQI, last reading time, contact warnings. Each card links to `/monitoring/[deviceId]`.
+- `app/monitoring/[deviceId]/page.tsx`: device page. Polls `/api/monitoring/[deviceId]` every 2s for live vitals and device status; loads `/api/patients/[id]`, `/api/patients/[id]/records` when the patient changes, and `/api/patients/[id]/readings?limit=100` every 5s. Shows patient details, live vitals tiles, recharts ECG waveform, reading history table, and clinical records. Back link is `/?tab=monitoring`.
 - `patient-details-modal.tsx`: polls `/api/patients/[id]/readings?limit=30` and the patient every 2s (firmware sends 2 Hz), alerts every 5s. Shows live vitals cards (ECG HR, fused HR, RR, SpO2 + status, pulse, PI, rhythm label, arrhythmia flag, SQI, HR/pulse delta, contacts), buffered-packet warning, recharts ECG chart (plots 12-bit ADC values for tracker packets; first row is newest reading), reading log with ms time/task/fused HR, clinical records form/list, alerts, and profile with **Edit Details** form (`PATCH /api/patients/[id]`).
 - `alert-system.tsx`: polls `/api/alerts?acknowledged=false&limit=50` every 5s by default (options 5/10/30/60/300s); toasts with sonner, plays `/api/alert_sound` beep, optional browser notification. Acknowledges via `PATCH /api/alerts/[id]`.
 - No auth anywhere. API routes are open; this is intentional for now.
@@ -161,7 +167,7 @@ Dedupe lives in `ingest.ts`: an alert type is skipped while the patient has an u
 - Use `store.ts` helpers for all data access and `updateStore` for mutations; never keep a long-lived copy of data across requests.
 - Keep old dataset files; user deferred old-data integration ("Ignore for it now, we will discuss it later").
 - Git: `data/` and `.env*` are ignored under `FrontEnd/my-app`; root `.gitignore` ignores `HF_data/*.csv`, `Pre_Process/*.csv`, `*.zip`, `*.png`. Remote is `origin` (GitHub); push uses a fine-grained token with **Contents: Read and write** for this repo, or SSH.
-- `patient-tracker/` is reference code only. Do not edit it for frontend tasks; the user asked us to leave it untouched.
+- `patient-tracker/` is a separate Git repo. Edit it only when the user asks for tracker/gateway/firmware changes; it holds the gateway dashboard ("Doctor Frontend Link" settings) and the ESP32 firmware (posts to gateway + doctor frontend).
 - No MySQL, Chrome, or E2E tools in the build environment. API tests can run with `next start` + curl + simulator.
 
 ## Open work / next steps

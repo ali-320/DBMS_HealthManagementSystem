@@ -59,6 +59,19 @@ export interface VitalReading {
   ecg_points?: number | null
 }
 
+export interface MonitoringDevice {
+  device_id: string
+  device_name: string | null
+  status: "online" | "offline"
+  last_seen: string | null
+  created_at: string
+  // Patient linked to the device, or the patient from the device's latest reading.
+  patient_id: number | null
+  patient_name: string | null
+  patient_code: string | null
+  latest_reading: VitalReading | null
+}
+
 export interface AlertItem {
   alert_id: number
   patient_id: number
