@@ -298,6 +298,135 @@
   //  PMS SCREEN WITH ANALYSIS GRAPHS
   // ═══════════════════════════════════════════════════════════════════════════
 
+  function createAdminScreenTexture() {
+    var c = document.createElement('canvas');
+    c.width = 1024; c.height = 640;
+    var ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#0a1628';
+    ctx.fillRect(0, 0, 1024, 640);
+    ctx.strokeStyle = '#1d8cf8';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(10, 10, 1004, 620);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#3ea6ff';
+    ctx.font = 'bold 28px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ADMIN DASHBOARD \u2014 LFNS GATEWAY', 512, 45);
+    ctx.textAlign = 'left';
+
+    // Live vitals card
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(30, 70, 468, 250);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('LIVE VITALS \u00B7 ESP32-S3 STREAM', 46, 98);
+
+    ctx.strokeStyle = '#22C55E';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (var x = 46; x < 478; x++) {
+      var t = (x - 46) / 55;
+      var y = 152;
+      var phase = t % 1.0;
+      if (phase > 0.35 && phase < 0.40) y -= 42;
+      else if (phase > 0.40 && phase < 0.45) y += 26;
+      else if (phase > 0.45 && phase < 0.50) y -= 12;
+      else y += Math.sin(phase * Math.PI * 2) * 2;
+      if (x === 46) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = '#22C55E';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('ECG 72 BPM   RR 833 ms', 46, 208);
+    ctx.fillStyle = '#00F0FF';
+    ctx.fillText('SpO2 97 %   PULSE 78 BPM', 46, 238);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '15px monospace';
+    ctx.fillText('Contact: leads on \u00B7 finger on \u00B7 buffer 0', 46, 268);
+    ctx.fillStyle = '#22C55E';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('\u25CF ESP32 ONLINE', 46, 300);
+
+    // Doctor link card
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(520, 70, 474, 250);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('DOCTOR FRONTEND LINK', 536, 98);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(536, 116, 280, 42);
+    ctx.fillRect(832, 116, 120, 42);
+    ctx.strokeStyle = '#334155';
+    ctx.strokeRect(536, 116, 280, 42);
+    ctx.strokeRect(832, 116, 120, 42);
+    ctx.fillStyle = '#E5E7EB';
+    ctx.font = '18px monospace';
+    ctx.fillText('192.168.1.50', 548, 144);
+    ctx.fillText('3000', 846, 144);
+    ctx.fillStyle = '#1d8cf8';
+    ctx.fillRect(536, 176, 252, 42);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('SAVE & PUSH TO ESP32', 552, 203);
+    ctx.fillStyle = '#22C55E';
+    ctx.font = '16px monospace';
+    ctx.fillText('Published: doctor_endpoint in ACK', 536, 252);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '15px monospace';
+    ctx.fillText('ESP32 posts each packet to gateway + doctor', 536, 282);
+    ctx.fillText('Disable keeps the last saved address', 536, 306);
+
+    // Fog nodes row
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('FOG NODES (LFNS)', 30, 358);
+    var nodes = [
+      { id: 'F1', name: 'Ward Gateway', state: 'queue high' },
+      { id: 'F2', name: 'Caregiver Tablet', state: 'ready' },
+      { id: 'F3', name: 'Clinic Server', state: 'SELECTED', pick: true },
+      { id: 'F4', name: 'Hospital Server', state: 'ready' }
+    ];
+    for (var ni = 0; ni < nodes.length; ni++) {
+      var nx = 30 + ni * 246;
+      ctx.strokeStyle = nodes[ni].pick ? '#22C55E' : '#334155';
+      ctx.fillStyle = nodes[ni].pick ? 'rgba(34,197,94,0.12)' : '#0f172a';
+      ctx.fillRect(nx, 374, 226, 130);
+      ctx.strokeRect(nx, 374, 226, 130);
+      ctx.fillStyle = nodes[ni].pick ? '#22C55E' : '#3ea6ff';
+      ctx.font = 'bold 22px monospace';
+      ctx.fillText(nodes[ni].id, nx + 14, 408);
+      ctx.fillStyle = '#E5E7EB';
+      ctx.font = '15px monospace';
+      ctx.fillText(nodes[ni].name, nx + 14, 436);
+      ctx.fillStyle = nodes[ni].pick ? '#22C55E' : '#00F0FF';
+      ctx.font = 'bold 18px monospace';
+      ctx.fillText(nodes[ni].state, nx + 14, 470);
+      if (nodes[ni].pick) {
+        ctx.fillStyle = '#22C55E';
+        ctx.font = '15px monospace';
+        ctx.fillText('55 ms \u00B7 lowest estimate', nx + 14, 494);
+      }
+    }
+
+    // Bottom KPI strip
+    ctx.fillStyle = '#3ea6ff';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('LFNS 55 ms   |   Nearest 145 ms   |   Reduction 62.07 %   |   Cloud synced', 30, 560);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '14px monospace';
+    ctx.fillText('Bio-Medical Engineer \u00B7 gateway localhost:8080 \u00B7 live view from /api/v1/state', 30, 600);
+
+    var tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   function createPMSScreenTexture() {
     var c = document.createElement('canvas');
     c.width = 1024; c.height = 640;
@@ -498,19 +627,31 @@
 
     // ── WiFi Signal (right of ESP32) ───────────────────────────────────────
     var wifiGroup = createWiFiGroup('wifi');
-    wifiGroup.position.set(12.5, 0, 0);
+    wifiGroup.position.set(12.4, 1.8, 0);
+
+    var wifiAdminGroup = createWiFiGroup('wifi-admin');
+    wifiAdminGroup.position.set(12.4, -1.8, 0);
+    sc.add(wifiAdminGroup);
     sc.add(wifiGroup);
 
     // Green text to the RIGHT of WiFi
-    var wifiLabel = labelSpriteSmall('CLICK ON THE WIFI TO VIEW SOFTWARE', '#22C55E', 33);
-    wifiLabel.position.set(13.0, -0.8, 0);
-    wifiLabel.scale.set(3.0, 1, 1);
+    var wifiLabel = labelSpriteSmall('DOCTOR DASHBOARD', '#22C55E', 36);
+    wifiLabel.position.set(12.4, 2.95, 0);
+    wifiLabel.scale.set(3.0, 0.72, 1);
     wifiLabel.userData.isStatic = true;
     sc.add(wifiLabel);
 
-    // green arrow ESP32 → WiFi
-    var espToWifi = arrow(1.3, M.greenWire, 0.22);
-    espToWifi.position.set(10.1, 0, 0);
+    var wifiAdminLabel = labelSpriteSmall('ADMIN DASHBOARD', '#22C55E', 36);
+    wifiAdminLabel.position.set(12.4, -2.95, 0);
+    wifiAdminLabel.scale.set(3.0, 0.72, 1);
+    wifiAdminLabel.userData.isStatic = true;
+    sc.add(wifiAdminLabel);
+
+    // green arrows ESP32 → two WiFi icons (doctor + admin)
+    var espToWifi = makeArrowBetween(9.7, 0.45, 11.15, 1.45, M.greenWire, 0.18);
+    var espToWifiAdmin = makeArrowBetween(9.7, -0.45, 11.15, -1.45, M.greenWire, 0.18);
+    espToWifiAdmin.userData.isStatic = true;
+    sc.add(espToWifiAdmin);
     espToWifi.userData.isStatic = true;
     sc.add(espToWifi);
 
@@ -1102,6 +1243,228 @@
     return sc;
   }
 
+  function buildAdmin() {
+    var sc = new THREE.Group();
+    sc.name = 'adm';
+
+    sc.add(gridFloor(-3.5));
+
+    // ── WiFi Signal — LEFT of admin screen ──────────────────────────────────
+    var wifiSw = createWiFiGroup('wifi-admin-sw');
+    wifiSw.position.set(-7.5, 0.5, 0);
+    sc.add(wifiSw);
+
+    var wifiSwLabel = labelSpriteSmall('CLICK ON THE WIFI TO VIEW HARDWARE', '#22C55E', 33);
+    wifiSwLabel.position.set(-7.5, -0.5, 0);
+    wifiSwLabel.scale.set(3.0, 1, 1);
+    wifiSwLabel.userData.isStatic = true;
+    sc.add(wifiSwLabel);
+
+    // ── Admin screen (same screen icon as PMS, admin dashboard content) ─────
+    var adminGrp = new THREE.Group();
+    adminGrp.name = 'admin-screen';
+    adminGrp.position.set(0, 1.5, 0);
+    var frame = wireBox(5.0, 3.2, 0.2, M.brightWire);
+    adminGrp.add(frame);
+    var screenGeo = new THREE.PlaneGeometry(4.7, 2.9);
+    var screenMat = new THREE.MeshBasicMaterial({ map: createAdminScreenTexture() });
+    var screen = new THREE.Mesh(screenGeo, screenMat);
+    screen.position.z = 0.11;
+    adminGrp.add(screen);
+    adminGrp.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.15, 1.0, 0.2)), M.blueWire
+    ).translateY(-2.1));
+    adminGrp.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(2.0, 0.06, 0.3)), M.blueWire
+    ).translateY(-2.65));
+    var adminHit = new THREE.Mesh(new THREE.BoxGeometry(5.5, 3.7, 0.9), M.hit);
+    adminHit.name = 'admin-hit';
+    adminGrp.add(adminHit);
+    sc.add(adminGrp);
+    sc.add(labelSpriteSmall('ADMIN', '#EF4444', 70).translateX(0).translateY(4.2));
+    var adminLabelHit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 0.7), M.hit);
+    adminLabelHit.name = 'admin-hit';
+    adminLabelHit.position.set(0, 4.2, 0);
+    sc.add(adminLabelHit);
+
+    // green arrow WiFi → admin screen
+    var wifiToAdmin = makeArrowBetween(-5.0, 0.8, -2.8, 0.8, M.greenWire, 0.18);
+    wifiToAdmin.userData.isStatic = true;
+    sc.add(wifiToAdmin);
+
+    // ── Bio-Medical Engineer stickman (right, same icon as doctor) ──────────
+    var engineer = stickman(M.blueWire, M.blueWire);
+    engineer.position.set(6.5, 0.5, 0);
+    sc.add(engineer);
+    var engineerLabel = labelSpriteSmall('BIO-MEDICAL ENGINEER', '#EF4444', 38);
+    engineerLabel.position.set(6.5, 3.2, 0);
+    engineerLabel.scale.set(4.4, 1.0, 1);
+    sc.add(engineerLabel);
+
+    // bidirectional arrows engineer ↔ admin screen
+    var arrowE2S = arrow(2.0, M.greenWire);
+    arrowE2S.position.set(4.0, 1.0, 0);
+    arrowE2S.userData.isStatic = true;
+    sc.add(arrowE2S);
+    var arrowS2E = arrow(2.0, M.greenWire);
+    arrowS2E.rotation.z = Math.PI;
+    arrowS2E.position.set(4.0, 0.2, 0);
+    arrowS2E.userData.isStatic = true;
+    sc.add(arrowS2E);
+    var engineerArrowLabel = labelSpriteSmall('CHECKS DEVICES', '#22C55E', 60);
+    engineerArrowLabel.position.set(5.25, -1.0, 0);
+    engineerArrowLabel.scale.set(2.4, 0.6, 1);
+    sc.add(engineerArrowLabel);
+
+    return sc;
+  }
+
+  function buildAdminDetail() {
+    var sc = new THREE.Group();
+    sc.name = 'admin-detail';
+    sc.add(gridFloor(-4.8));
+
+    sc.add(detailLabel('ADMIN DASHBOARD  ·  WHAT THE BIO-MEDICAL ENGINEER CAN DO', {
+      color: '#3ea6ff', fontPx: 40, canvasW: 2000, canvasH: 76, scaleX: 11.2, scaleY: 11.2 * (76 / 2000), border: '#3ea6ff'
+    }).translateY(4.2));
+
+    var panelY = 0.25;
+    var panelW = 5.7;
+    var panelH = 5.7;
+
+    function panelText(parent, text, x, y, width, color, px, weight, cw) {
+      var canvasW = cw || 800;
+      var canvasH = 56;
+      var w = width || 4.8;
+      var sp = detailLabel(text, {
+        color: color || '#E5E7EB',
+        fontPx: px || 34,
+        canvasW: canvasW,
+        canvasH: canvasH,
+        scaleX: w,
+        scaleY: w * (canvasH / canvasW),
+        bg: false,
+        weight: weight || '500'
+      });
+      sp.position.set(x || 0, y, 0.18);
+      parent.add(sp);
+      return sp;
+    }
+
+    // ── Panel 1: Save & publish the doctor IP ────────────────────────────────
+    var ip = detailPanel(sc, -6.15, panelY, panelW, panelH, C.blue);
+    panelText(ip, '1  ·  SAVE & PUBLISH DOCTOR IP', 0, 2.38, 5.2, '#3ea6ff', 38, 'bold');
+
+    var ipForm1 = wireBox(4.9, 0.52, 0.12, M.cyanWire);
+    ipForm1.position.set(0, 1.72, 0);
+    ip.add(ipForm1);
+    panelText(ip, 'Doctor Frontend IP: 192.168.1.50', 0, 1.72, 4.6, '#E5E7EB', 40);
+
+    var ipForm2 = wireBox(4.9, 0.52, 0.12, M.cyanWire);
+    ipForm2.position.set(0, 1.10, 0);
+    ip.add(ipForm2);
+    panelText(ip, 'Port: 3000', 0, 1.10, 4.6, '#E5E7EB', 40);
+
+    var ipBtn = wireBox(4.9, 0.52, 0.12, M.greenWire);
+    ipBtn.position.set(0, 0.48, 0);
+    ip.add(ipBtn);
+    panelText(ip, 'SAVE & PUSH TO ESP32', 0, 0.48, 4.6, '#22C55E', 40, 'bold');
+
+    ip.add(arrowVertical(0.36, M.greenWire, 0.09).translateY(0.02));
+
+    var ipAck = wireBox(4.9, 1.06, 0.12, M.blueWire);
+    ipAck.position.set(0, -0.86, 0);
+    ip.add(ipAck);
+    panelText(ip, 'Gateway ACK adds doctor_endpoint', 0, -0.68, 4.5, '#E5E7EB', 40);
+    panelText(ip, 'http://192.168.1.50:3000', 0, -1.06, 4.5, '#00F0FF', 40, 'bold');
+
+    ip.add(arrowVertical(0.22, M.greenWire, 0.08).translateY(-1.50));
+
+    var ipFlash = wireBox(4.9, 0.56, 0.12, M.blueWire);
+    ipFlash.position.set(0, -2.08, 0);
+    ip.add(ipFlash);
+    panelText(ip, 'ESP32 saves the URL in flash', 0, -2.08, 4.5, '#E5E7EB', 29);
+
+    panelText(ip, 'Each packet goes to gateway + doctor', 0, -2.60, 4.8, '#22C55E', 26, 'bold');
+
+    // ── Panel 2: Monitor the device ──────────────────────────────────────────
+    var dev = detailPanel(sc, 0, panelY, panelW, panelH, C.blue);
+    panelText(dev, '2  ·  MONITOR THE DEVICE', 0, 2.38, 5.2, '#3ea6ff', 38, 'bold');
+
+    var devBox = wireBox(4.9, 0.56, 0.12, M.cyanWire);
+    devBox.position.set(0, 1.72, 0);
+    dev.add(devBox);
+    panelText(dev, 'ESP32-S3 · ADC 250 Hz · Wi-Fi', 0, 1.72, 4.5, '#E5E7EB', 29);
+
+    var vitalDefs = [
+      { x: -1.66, text: 'ECG 72 BPM', color: '#22C55E' },
+      { x: 0,     text: 'SpO2 97 %', color: '#00F0FF' },
+      { x: 1.66,  text: 'Pulse 78',  color: '#a855f7' }
+    ];
+    for (var vi = 0; vi < vitalDefs.length; vi++) {
+      var vb = wireBox(1.52, 0.78, 0.12, M.blueWire);
+      vb.position.set(vitalDefs[vi].x, 0.95, 0);
+      dev.add(vb);
+      panelText(dev, vitalDefs[vi].text, vitalDefs[vi].x, 0.95, 1.36, vitalDefs[vi].color, 50, 'bold', 300);
+    }
+
+    dev.add(arrowVertical(0.30, M.greenWire, 0.09).translateY(0.28));
+
+    var monDefs = [
+      { y: -0.30, text: 'Every 500 ms: POST telemetry' },
+      { y: -0.96, text: 'Contact: leads, finger, buffer count' },
+      { y: -1.62, text: 'Badge: ONLINE when packets arrive' }
+    ];
+    for (var mi = 0; mi < monDefs.length; mi++) {
+      var mb = wireBox(4.9, 0.54, 0.12, M.blueWire);
+      mb.position.set(0, monDefs[mi].y, 0);
+      dev.add(mb);
+      panelText(dev, monDefs[mi].text, 0, monDefs[mi].y, 4.6, '#E5E7EB', 40);
+    }
+    panelText(dev, 'Live vitals · ECG trace · request table', 0, -2.28, 4.8, '#22C55E', 27, 'bold');
+
+    // ── Panel 3: LFNS system ─────────────────────────────────────────────────
+    var lfns = detailPanel(sc, 6.15, panelY, panelW, panelH, C.blue);
+    panelText(lfns, '3  ·  LFNS FOG SELECTION', 0, 2.38, 5.2, '#3ea6ff', 38, 'bold');
+
+    var lfTop = wireBox(4.9, 0.56, 0.12, M.cyanWire);
+    lfTop.position.set(0, 1.72, 0);
+    lfns.add(lfTop);
+    panelText(lfns, 'Gateway runs LFNS on every packet', 0, 1.72, 4.5, '#E5E7EB', 40);
+
+    lfns.add(arrowVertical(0.30, M.greenWire, 0.09).translateY(1.23));
+
+    var nodeDefs = [
+      { x: -1.845, id: 'F1', color: '#E5E7EB' },
+      { x: -0.615, id: 'F2', color: '#E5E7EB' },
+      { x: 0.615,  id: 'F3', color: '#22C55E' },
+      { x: 1.845,  id: 'F4', color: '#E5E7EB' }
+    ];
+    for (var fi = 0; fi < nodeDefs.length; fi++) {
+      var nb = wireBox(1.13, 0.72, 0.12, fi === 2 ? M.greenWire : M.blueWire);
+      nb.position.set(nodeDefs[fi].x, 0.55, 0);
+      lfns.add(nb);
+      panelText(lfns, nodeDefs[fi].id, nodeDefs[fi].x, 0.55, 1.0, nodeDefs[fi].color, 50, 'bold', 180);
+    }
+    panelText(lfns, 'F1 Ward · F2 Tablet · F3 Clinic · F4 Hospital', 0, -0.08, 4.8, '#00F0FF', 27, 'bold');
+    panelText(lfns, 'Estimate = network + queue + processing', 0, -0.56, 4.8, '#22C55E', 30, 'bold');
+    panelText(lfns, 'Filter: connected, allowed, task, RAM', 0, -1.04, 4.8, '#E5E7EB', 30);
+    panelText(lfns, 'Pick lowest estimate: F3 Clinic Server', 0, -1.52, 4.8, '#E5E7EB', 30);
+    panelText(lfns, 'Feedback updates queue and RTT average', 0, -2.06, 4.8, '#22C55E', 28, 'bold');
+    panelText(lfns, 'Worked example: LFNS 55 ms vs Nearest 145 ms', 0, -2.58, 4.8, '#E5E7EB', 28);
+
+    // ── Click targets: one per visualization ─────────────────────────────────
+    var hitX = [-6.15, 0, 6.15];
+    var hitNames = ['admin-ip-hit', 'admin-device-hit', 'admin-lfns-hit'];
+    for (var hi = 0; hi < hitX.length; hi++) {
+      var hbox = new THREE.Mesh(new THREE.BoxGeometry(panelW + 0.15, panelH + 0.1, 0.6), M.hit);
+      hbox.name = hitNames[hi];
+      hbox.position.set(hitX[hi], panelY, 0.4);
+      sc.add(hbox);
+    }
+    return sc;
+  }
+
   function init() {
     var canvas = document.getElementById('cviz-canvas');
     if (!canvas) return;
@@ -1153,6 +1516,7 @@
     var btn = document.getElementById('cviz-back');
     if (btn) btn.addEventListener('click', function () {
       if (transitioning) return;
+      if (view === 'adminscreen') { goTo('admin'); return; }
       if (view === 'database' || view === 'pms' || view === 'ml') { goTo('software'); return; }
       goTo('hardware');
     });
@@ -1181,7 +1545,7 @@
     var t = performance.now() * 0.001;
 
     // ── Continuous 360° auto-rotate when not in drag mode ───────────────────
-    if (!dragMode && !transitioning && view !== 'patient' && view !== 'esp32' && view !== 'database' && view !== 'pms' && view !== 'ml') {
+    if (!dragMode && !transitioning && view !== 'patient' && view !== 'esp32' && view !== 'database' && view !== 'pms' && view !== 'ml' && view !== 'adminscreen') {
       autoRotateAngle += 0.004; // ~0.23° per frame, full rotation in ~26s
       var dist = 18;
       var camY = 6;
@@ -1431,7 +1795,7 @@
   var softwareFocus = new THREE.Vector3(-6, 0.9, 0);
 
   function zoomIntoSoftware(which) {
-    if (transitioning || view !== 'software') return;
+    if (transitioning || (view !== 'software' && view !== 'admin')) return;
     transitioning = true;
     controls.enabled = false;
     zoomTarget = null;
@@ -1445,6 +1809,7 @@
       : which === 'pms'
         ? new THREE.Vector3(0, 1.8, 0)
         : new THREE.Vector3(-1.5, -2.3, 0);
+    if (which === 'adminscreen') focus.set(0, 1.8, 0);
     softwareFocus.copy(focus);
 
     var fromPos = camera.position.clone();
@@ -1463,12 +1828,13 @@
   }
 
   function openSoftwareDetail(which) {
-    if (view !== 'software') return;
+    if (view !== 'software' && view !== 'admin') return;
 
     var cur = scene.children[0];
     if (cur) { cur.visible = false; scene.remove(cur); }
     if (which === 'database') scene.add(buildDatabaseDetail());
     else if (which === 'pms') scene.add(buildPMSDetail());
+    else if (which === 'adminscreen') scene.add(buildAdminDetail());
     else scene.add(buildMLDetail());
 
     view = which;
@@ -1480,7 +1846,7 @@
 
     var btn = document.getElementById('cviz-back');
     if (btn) btn.classList.add('visible');
-    setBackLabel('Back to Software');
+    setBackLabel(which === 'adminscreen' ? 'Back to Admin' : 'Back to Software');
 
     var hint = document.getElementById('cviz-hint');
     if (hint) hint.style.display = 'none';
@@ -1492,7 +1858,9 @@
       ? 'Click the JSON diagram to see how the database stores data'
       : which === 'pms'
         ? 'Click the PMS diagram to see what the PMS can do'
-        : 'Click the models diagram to see how the AI check works');
+        : which === 'adminscreen'
+          ? 'Click a diagram to see how the admin task works'
+          : 'Click the models diagram to see how the AI check works');
 
     var hc = document.getElementById('cviz-container');
     if (hc) hc.style.cursor = 'wait';
@@ -1520,7 +1888,7 @@
     var cur = scene.children[0];
     if (cur) { cur.visible = false; scene.remove(cur); }
 
-    scene.add(target === 'software' ? buildSoftware() : buildHardware());
+    scene.add(target === 'software' ? buildSoftware() : target === 'admin' ? buildAdmin() : buildHardware());
     view = target;
 
     var btn = document.getElementById('cviz-back');
@@ -1534,7 +1902,7 @@
     if (pHint) pHint.classList.toggle('visible', view === 'patient');
     var eHint = document.getElementById('cviz-esp32-hint');
     if (eHint) eHint.classList.toggle('visible', view === 'esp32');
-    setUiHint(view === 'software' ? 'Click the database, PMS screen, or ML models for details' : '');
+    setUiHint(view === 'software' ? 'Click the database, PMS screen, or ML models for details' : view === 'admin' ? 'Click the admin screen for details' : '');
     hideSensorPanel();
 
     var hc = document.getElementById('cviz-container');
@@ -1716,6 +2084,14 @@
         goTo('software');
         return;
       }
+      if (name === 'wifi-admin' && view === 'hardware') {
+        goTo('admin');
+        return;
+      }
+      if (name === 'wifi-admin-sw' && view === 'admin') {
+        goTo('hardware');
+        return;
+      }
       if (name === 'wifi-sw' && view === 'software') {
         goTo('hardware');
         return;
@@ -1726,6 +2102,10 @@
       }
       if ((name === 'pms-hit' || parentName === 'pms') && view === 'software') {
         zoomIntoSoftware('pms');
+        return;
+      }
+      if ((name === 'admin-hit' || parentName === 'admin-screen') && view === 'admin') {
+        zoomIntoSoftware('adminscreen');
         return;
       }
       if (name === 'ml-hit' && view === 'software') {
@@ -1742,9 +2122,12 @@
       if (name === 'database-detail' && view === 'database') { showSensorPanel('database'); return; }
       if (name === 'pms-detail' && view === 'pms') { showSensorPanel('pms'); return; }
       if (name === 'ml-detail' && view === 'ml') { showSensorPanel('ml'); return; }
+      if (name === 'admin-ip-hit' && view === 'adminscreen') { showSensorPanel('adminIp'); return; }
+      if (name === 'admin-device-hit' && view === 'adminscreen') { showSensorPanel('adminDevice'); return; }
+      if (name === 'admin-lfns-hit' && view === 'adminscreen') { showSensorPanel('adminLfns'); return; }
     }
     hideInfo();
-    if (view === 'patient' || view === 'esp32' || view === 'database' || view === 'pms' || view === 'ml') hideSensorPanel();
+    if (view === 'patient' || view === 'esp32' || view === 'database' || view === 'pms' || view === 'ml' || view === 'adminscreen') hideSensorPanel();
   }
 
   function onPointerMove(e) {
@@ -1762,11 +2145,13 @@
     for (var i = 0; i < hits.length; i++) {
       var n = hits[i].object.name;
       var pn = hits[i].object.parent ? hits[i].object.parent.name : '';
-      if (n === 'wifi' || n === 'wifi-sw') { hoveringWifi = true; hoveringClickable = true; }
+      if (n === 'wifi' || n === 'wifi-sw' || n === 'wifi-admin' || n === 'wifi-admin-sw') { hoveringWifi = true; hoveringClickable = true; }
       if (view === 'hardware' && (n === 'patient-hit' || pn === 'patient')) hoveringClickable = true;
       if (view === 'hardware' && (n === 'esp32-hit' || pn === 'esp32')) hoveringClickable = true;
       if (view === 'esp32' && n === 'esp32-blueprint') hoveringClickable = true;
       if (view === 'software' && (n === 'database-hit' || pn === 'database' || n === 'pms-hit' || pn === 'pms' || n === 'ml-hit')) hoveringClickable = true;
+      if (view === 'admin' && (n === 'admin-hit' || pn === 'admin-screen')) hoveringClickable = true;
+      if (view === 'adminscreen' && (n === 'admin-ip-hit' || n === 'admin-device-hit' || n === 'admin-lfns-hit')) hoveringClickable = true;
       if (view === 'database' && n === 'database-detail') hoveringClickable = true;
       if (view === 'pms' && n === 'pms-detail') hoveringClickable = true;
       if (view === 'ml' && n === 'ml-detail') hoveringClickable = true;
@@ -1775,7 +2160,7 @@
     canvas.style.cursor = hoveringClickable ? 'pointer' : (dragMode ? 'grab' : 'default');
 
     scene.traverse(function (o) {
-      if (o.name === 'wifi' || o.name === 'wifi-sw') {
+      if (o.name === 'wifi' || o.name === 'wifi-sw' || o.name === 'wifi-admin' || o.name === 'wifi-admin-sw') {
         var targetScale = hoveringWifi ? 1.25 : 1.0;
         var s = o.scale.x + (targetScale - o.scale.x) * 0.1;
         o.scale.set(s, s, s);
@@ -1884,6 +2269,51 @@
       ]
     }
   };
+
+  Object.assign(sensorData, {
+    adminIp: {
+      title: 'Save & publish doctor IP \u2014 admin task details',
+      sub: 'Doctor Frontend Link card \u00B7 Save & Push to ESP32 \u00B7 gateway builds doctor_endpoint \u00B7 ESP32 saves it in flash',
+      items: [
+        'The bio-medical engineer opens the admin dashboard (gateway_server.py, port 8080) and finds the Doctor Frontend Link card.',
+        'The engineer types the doctor frontend IP (for example 192.168.1.50) and port (3000), then clicks Save & Push to ESP32.',
+        'The admin page sends POST /api/v1/doctor-frontend to the gateway with enabled, host and port.',
+        'The gateway builds http://<IP>:<PORT>/api/v1/telemetry/request and adds it as doctor_endpoint to every telemetry ACK.',
+        'The ESP32 reads doctor_endpoint from each ACK and saves it in flash as pms-link / doctor_ep.',
+        'The ESP32 then posts every packet to both the gateway and the doctor frontend. If one link fails, it buffers the packet and retries only that receiver.',
+        'Disable makes doctor_endpoint empty, so the ESP32 posts to the gateway only. The last saved IP and port stay stored.',
+        'The doctor frontend must run on port 3000 with POST /api/v1/telemetry/request, and the laptop firewall must allow it.'
+      ]
+    },
+    adminDevice: {
+      title: 'Monitor the device \u2014 admin task details',
+      sub: 'Live ESP32-S3 stream on the admin dashboard \u00B7 2 Hz packets \u00B7 badge turns online',
+      items: [
+        'The ESP32-S3 sends a JSON telemetry packet every 500 ms (2 Hz) to POST /api/v1/telemetry/request on the gateway (http://<laptop-ip>:8080).',
+        'The header badge starts as Waiting for ESP32-S3 and turns green when packets arrive.',
+        'The Live Vitals card shows AD8232 ECG rate in BPM and R-R interval, MAX30102 SpO2 %, pulse BPM and perfusion index.',
+        'Sensor Contact shows leads-off and finger-detected flags. The ESP32 buffer count shows packets held for retry.',
+        'The ECG chart draws the last 48-sample window on a rolling waveform.',
+        'The dashboard counts requests processed and failed/held, and keeps the latest dispatch trace: task, fog node, T_dev, T_net, T_queue, T_proc, LFNS time, nearest time and reduction.',
+        'The gateway can run with --simulate-esp32 to send synthetic packets for testing before the board is connected.'
+      ]
+    },
+    adminLfns: {
+      title: 'LFNS system \u2014 admin task details',
+      sub: 'Latency-Aware Fog Node Selection \u00B7 runs in the gateway on every packet \u00B7 fog nodes F1 to F4',
+      items: [
+        'LFNS means Latency-Aware Fog Node Selection. The local gateway runs it for every telemetry packet before it sends the task.',
+        'Four fog nodes exist: F1 Ward Gateway (10 ms base RTT), F2 Caregiver Tablet (20 ms), F3 Clinic Server (30 ms) and F4 Hospital Server (50 ms).',
+        'Step 1, filter: a node must be connected, authorized, support the task type (ECG analysis, pulse/SpO2 process or vitals fusion) and have enough free RAM.',
+        'Step 2, estimate: Estimate = T_network (RTT average) + T_queue (waiting jobs) + T_processing (compute units / node capacity).',
+        'Step 3, select: LFNS picks the node with the lowest estimate. A tie goes to the node with the lower communication cost.',
+        'Step 4, feedback: queue time goes up when a task is assigned. Real elapsed times then update the node averages (EMA).',
+        'The dashboard compares LFNS with Nearest-Node and Round-Robin, and shows mean response, reduction and cloud sync count.',
+        'Worked example: Nearest-Node picks F1 at 145 ms; LFNS picks F3 at 55 ms. That is a 62.07 % latency reduction.',
+        'Test scenarios include normal LAN, heavy load, one busy node, slower network and node disconnected.'
+      ]
+    }
+  });
 
   function showSensorPanel(key) {
     var d = sensorData[key];
