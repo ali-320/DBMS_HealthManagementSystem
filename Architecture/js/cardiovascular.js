@@ -561,10 +561,17 @@
       ring.position.y = -0.65 + di * 0.65;
       dbGrp.add(ring);
     }
+    var dbHit = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 2.7, 12), M.hit);
+    dbHit.name = 'database-hit';
+    dbGrp.add(dbHit);
     sc.add(dbGrp);
     
     var dlabel = labelSpriteSmall('Database', '#EF4444', 70).translateX(-6).translateY(2.5);
     sc.add(dlabel);
+    var dlabelHit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 0.7), M.hit);
+    dlabelHit.name = 'database-hit';
+    dlabelHit.position.set(-6, 2.5, 0);
+    sc.add(dlabelHit);
 
     // green arrow WiFi → Database (pointing right from WiFi to DB)
     var wifiToDb = makeArrowBetween(-8.7, 0.5, -7.0, 0.5, M.greenWire, 0.18);
@@ -587,8 +594,15 @@
     pmsGrp.add(new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(2.0, 0.06, 0.3)), M.blueWire
     ).translateY(-2.65));
+    var pmsHit = new THREE.Mesh(new THREE.BoxGeometry(5.5, 3.7, 0.9), M.hit);
+    pmsHit.name = 'pms-hit';
+    pmsGrp.add(pmsHit);
     sc.add(pmsGrp);
     sc.add(labelSpriteSmall('PMS', '#EF4444', 70).translateX(0).translateY(4.2));
+    var pmsLabelHit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 0.7), M.hit);
+    pmsLabelHit.name = 'pms-hit';
+    pmsLabelHit.position.set(0, 4.2, 0);
+    sc.add(pmsLabelHit);
 
 
     // green arrow Database → PMS (pointing right from DB to PMS)
@@ -624,6 +638,10 @@
 
 
     sc.add(labelSpriteSmall(mlNames.toUpperCase(), '#EF4444', 60).translateX(-1.5).translateY(-2.5));
+    var mlHit = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.2, 0.8), M.hit);
+    mlHit.name = 'ml-hit';
+    mlHit.position.set(-1.5, -2.5, 0);
+    sc.add(mlHit);
 
     return sc;
   }
@@ -831,7 +849,7 @@
       sc.add(detailLabel(co.text, { color: co.color, fontPx: 30, canvasW: 860, canvasH: 84, scaleX: 6.8, scaleY: 0.62, bg: 'rgba(5,8,16,0.72)', border: co.color, weight: 'bold' }).translateX(labelX).translateY(co.y));
     }
 
-    // Invisible right-click targets: the board and the label area
+    // Invisible click targets: the board and the label area
     var boardHit = new THREE.Mesh(new THREE.BoxGeometry(4.0, 7.6, 1.0), M.hit);
     boardHit.name = 'esp32-blueprint';
     boardHit.position.set(4.3, 0.1, 0);
@@ -841,6 +859,246 @@
     areaHit.position.set(-2.1, 0.35, 0);
     sc.add(areaHit);
 
+    return sc;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  SCENE BUILDERS — SOFTWARE DETAIL VIEWS (DATABASE, PMS, ML MODELS)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  function setBackLabel(text) {
+    var el = document.getElementById('cviz-back-text');
+    if (el) el.textContent = text;
+  }
+
+  function setUiHint(text) {
+    var el = document.getElementById('cviz-ui-hint');
+    var tx = document.getElementById('cviz-ui-hint-text');
+    if (!el) return;
+    if (text) {
+      if (tx) tx.textContent = text;
+      el.classList.add('visible');
+    } else {
+      el.classList.remove('visible');
+    }
+  }
+
+  function detailPanel(sc, x, y, w, h, color) {
+    var g = new THREE.Group();
+    g.add(wireBox(w, h, 0.28, M.brightWire));
+    var back = new THREE.Mesh(
+      new THREE.PlaneGeometry(w - 0.25, h - 0.25),
+      new THREE.MeshBasicMaterial({ color: color || C.blue, transparent: true, opacity: 0.045, side: THREE.DoubleSide })
+    );
+    back.position.z = -0.14;
+    g.add(back);
+    g.position.set(x, y, 0);
+    sc.add(g);
+    return g;
+  }
+
+  function buildDatabaseDetail() {
+    var sc = new THREE.Group();
+    sc.name = 'database-detail';
+    sc.add(gridFloor(-4.8));
+
+    sc.add(detailLabel('DATABASE  ·  JSON STORAGE BLUEPRINT', { color: '#3ea6ff', fontPx: 48, canvasW: 1000, canvasH: 76, scaleX: 6.6, scaleY: 0.52, border: '#3ea6ff' }).translateY(4.15));
+
+    // ── JSON file document (left) ───────────────────────────────────────────
+    var doc = detailPanel(sc, -3.6, 0, 8.4, 7.0, C.blue);
+    var jsonLines = [
+      { t: '{', c: '#E5E7EB' },
+      { t: '  "patients": [ { "code": "T3-0041", ... } ]', c: '#00F0FF' },
+      { t: '  "devices": [ { "device_id": "esp32-C12" } ]', c: '#00F0FF' },
+      { t: '  "readings": [ { "bpm": 72, "spo2": 97 } ]', c: '#22C55E' },
+      { t: '  "alerts": [ { "type": "spo2_low" } ]', c: '#00F0FF' },
+      { t: '  "records": [ { "note": "Visit 1" } ]', c: '#00F0FF' },
+      { t: '}', c: '#E5E7EB' }
+    ];
+    for (var li = 0; li < jsonLines.length; li++) {
+      doc.add(detailLabel(jsonLines[li].t, { color: jsonLines[li].c, fontPx: 36, canvasW: 1200, canvasH: 60, scaleX: 8.0, scaleY: 0.48, bg: false, align: 'left', weight: '500' }).translateY(2.85 - li * 0.66));
+    }
+    doc.add(detailLabel('A reading also keeps ecg_window: 48 numbers', { color: '#22C55E', fontPx: 32, canvasW: 1200, canvasH: 60, scaleX: 8.0, scaleY: 0.42, bg: false, weight: '500' }).translateY(-1.90));
+    doc.add(detailLabel('File: FrontEnd/my-app/data/pms.json', { color: '#00F0FF', fontPx: 32, canvasW: 1200, canvasH: 60, scaleX: 8.0, scaleY: 0.42, bg: false, weight: '500' }).translateY(-2.65));
+
+    // ── Collections (top-right) ──────────────────────────────────────────────
+    var colBox = detailPanel(sc, 5.0, 1.75, 7.4, 3.1, C.blue);
+    colBox.add(detailLabel('COLLECTIONS IN ONE FILE', { color: '#3ea6ff', fontPx: 36, canvasW: 1000, canvasH: 60, scaleX: 6.6, scaleY: 0.42, bg: false }).translateY(1.12));
+    var colLines = [
+      'patients: name, age, code, gender',
+      'devices: id, patient, online flag',
+      'readings: bpm, spo2, ecg[48], time',
+      'alerts: type, severity, ack flag',
+      'records: title, notes, date'
+    ];
+    for (var ci = 0; ci < colLines.length; ci++) {
+      colBox.add(detailLabel(colLines[ci], { color: '#E5E7EB', fontPx: 36, canvasW: 1000, canvasH: 56, scaleX: 6.6, scaleY: 0.37, bg: false, weight: '500' }).translateY(0.50 - ci * 0.38));
+    }
+
+    // ── How it is saved (bottom-right) ──────────────────────────────────────
+    var saveBox = detailPanel(sc, 5.0, -1.85, 7.4, 3.1, C.blue);
+    saveBox.add(detailLabel('HOW IT IS SAVED', { color: '#3ea6ff', fontPx: 36, canvasW: 1000, canvasH: 60, scaleX: 6.6, scaleY: 0.42, bg: false }).translateY(1.12));
+    var saveLines = [
+      'Next.js API writes pms.json',
+      'POST adds one reading object',
+      'File reloads after server restart',
+      'All five lists share one file',
+      'Served at localhost:3000'
+    ];
+    for (var si = 0; si < saveLines.length; si++) {
+      saveBox.add(detailLabel(saveLines[si], { color: '#E5E7EB', fontPx: 36, canvasW: 1000, canvasH: 56, scaleX: 6.6, scaleY: 0.37, bg: false, weight: '500' }).translateY(0.50 - si * 0.38));
+    }
+
+    sc.add(makeArrowBetween(0.62, 1.75, 1.28, 1.75, M.greenWire, 0.12));
+    sc.add(makeArrowBetween(0.62, -1.85, 1.28, -1.85, M.greenWire, 0.12));
+
+    var hit = new THREE.Mesh(new THREE.BoxGeometry(18.2, 7.4, 0.8), M.hit);
+    hit.name = 'database-detail';
+    hit.position.set(0.2, 0, 0);
+    sc.add(hit);
+    return sc;
+  }
+
+  function buildPMSDetail() {
+    var sc = new THREE.Group();
+    sc.name = 'pms-detail';
+    sc.add(gridFloor(-4.8));
+
+    sc.add(detailLabel('PMS  ·  WHAT THE PATIENT MANAGEMENT SYSTEM CAN DO', { color: '#3ea6ff', fontPx: 44, canvasW: 1300, canvasH: 76, scaleX: 8.6, scaleY: 0.52, border: '#3ea6ff' }).translateY(4.15));
+
+    // ── PMS core box (left) ─────────────────────────────────────────────────
+    var core = detailPanel(sc, -6.2, 0, 3.6, 5.8, C.blue);
+    core.add(detailLabel('PMS', { color: '#3ea6ff', fontPx: 54, canvasW: 420, canvasH: 84, scaleX: 2.4, scaleY: 0.5, border: '#3ea6ff' }).translateY(2.1));
+    core.add(detailLabel('Next.js 15', { color: '#00F0FF', fontPx: 32, canvasW: 480, canvasH: 56, scaleX: 3.1, scaleY: 0.38, bg: false, weight: '500' }).translateY(1.45));
+    core.add(detailLabel('localhost:3000', { color: '#00F0FF', fontPx: 32, canvasW: 480, canvasH: 56, scaleX: 3.1, scaleY: 0.38, bg: false, weight: '500' }).translateY(1.05));
+    core.add(detailLabel('Patient Management', { color: '#E5E7EB', fontPx: 30, canvasW: 480, canvasH: 52, scaleX: 3.1, scaleY: 0.36, bg: false, weight: '500' }).translateY(0.25));
+    core.add(detailLabel('System', { color: '#E5E7EB', fontPx: 30, canvasW: 480, canvasH: 52, scaleX: 3.1, scaleY: 0.36, bg: false, weight: '500' }).translateY(-0.1));
+    core.add(detailLabel('patients · devices', { color: '#E5E7EB', fontPx: 30, canvasW: 480, canvasH: 52, scaleX: 3.1, scaleY: 0.36, bg: false, weight: '500' }).translateY(-0.95));
+    core.add(detailLabel('readings · alerts', { color: '#E5E7EB', fontPx: 30, canvasW: 480, canvasH: 52, scaleX: 3.1, scaleY: 0.36, bg: false, weight: '500' }).translateY(-1.3));
+    core.add(detailLabel('records', { color: '#E5E7EB', fontPx: 30, canvasW: 480, canvasH: 52, scaleX: 3.1, scaleY: 0.36, bg: false, weight: '500' }).translateY(-1.65));
+
+    // ── Capability cards (right) ─────────────────────────────────────────────
+    var caps = [
+      { title: '1  ·  ADD PATIENTS', lines: ['Create a patient with name, age, gender, ward and bed', 'The first ESP32 packet also creates a patient by code'] },
+      { title: '2  ·  ADD RECORDS', lines: ['Doctors add visit notes, diagnosis and history', 'Records stay attached to the patient profile'] },
+      { title: '3  ·  REGISTER DEVICES', lines: ['Add an ESP32 board by device_id and assign a patient', 'Devices tab shows each board and its last_seen time'] },
+      { title: '4  ·  MONITOR RESULTS', lines: ['Live vitals, ECG waveform and alert state per device', 'Monitoring refreshes every 2 s; alerts show in Alerts'] }
+    ];
+    var cardY = [2.55, 0.85, -0.85, -2.55];
+    var linkMat = new THREE.LineBasicMaterial({ color: C.green, transparent: true, opacity: 0.8 });
+    for (var k = 0; k < caps.length; k++) {
+      var cy = cardY[k];
+      var card = detailPanel(sc, 2.1, cy, 11.2, 1.35, C.blue);
+      card.add(detailLabel(caps[k].title, { color: '#3ea6ff', fontPx: 38, canvasW: 1200, canvasH: 64, scaleX: 9.4, scaleY: 0.48, bg: false }).translateY(0.33));
+      card.add(detailLabel(caps[k].lines[0], { color: '#E5E7EB', fontPx: 34, canvasW: 1500, canvasH: 56, scaleX: 10.2, scaleY: 0.36, bg: false, weight: '500' }).translateY(0.0));
+      card.add(detailLabel(caps[k].lines[1], { color: '#E5E7EB', fontPx: 34, canvasW: 1500, canvasH: 56, scaleX: 10.2, scaleY: 0.36, bg: false, weight: '500' }).translateY(-0.36));
+      sc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-4.4, 0, 0),
+        new THREE.Vector3(-3.5, cy, 0)
+      ]), linkMat));
+    }
+
+    var hit = new THREE.Mesh(new THREE.BoxGeometry(16.6, 7.2, 0.8), M.hit);
+    hit.name = 'pms-detail';
+    hit.position.set(-0.2, 0, 0);
+    sc.add(hit);
+    return sc;
+  }
+
+  function buildMLDetail() {
+    var sc = new THREE.Group();
+    sc.name = 'ml-detail';
+    sc.add(gridFloor(-4.8));
+
+    sc.add(detailLabel('ML MODELS  ·  AI ANOMALY CHECK BLUEPRINT', { color: '#3ea6ff', fontPx: 48, canvasW: 1100, canvasH: 76, scaleX: 7.4, scaleY: 0.52, border: '#3ea6ff' }).translateY(4.15));
+
+    // ── Isolation Forest panel (left) ───────────────────────────────────────
+    var left = detailPanel(sc, -4.85, 0.35, 8.3, 5.7, C.blue);
+    left.add(detailLabel('ISOLATION FOREST', { color: '#3ea6ff', fontPx: 42, canvasW: 900, canvasH: 68, scaleX: 5.6, scaleY: 0.46, bg: false }).translateY(2.35));
+    left.add(detailLabel('200 random trees · split on random features', { color: '#00F0FF', fontPx: 32, canvasW: 960, canvasH: 56, scaleX: 6.2, scaleY: 0.36, bg: false, weight: '500' }).translateY(1.93));
+
+    var treeLineMat = new THREE.LineBasicMaterial({ color: C.cyan, transparent: true, opacity: 0.7 });
+    var addTreeSeg = function (x1, y1, x2, y2) {
+      left.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(x1, y1, 0), new THREE.Vector3(x2, y2, 0)
+      ]), treeLineMat));
+    };
+    for (var ti = -1; ti <= 1; ti++) {
+      var tx = ti * 2.4;
+      var root = wireBox(0.52, 0.24, 0.12, M.brightWire);
+      root.position.set(tx, 1.05, 0);
+      left.add(root);
+      var childX = [-0.62, 0.62];
+      for (var ch = 0; ch < 2; ch++) {
+        var cx = tx + childX[ch];
+        var child = wireBox(0.42, 0.22, 0.12, M.cyanWire);
+        child.position.set(cx, 0.28, 0);
+        left.add(child);
+        addTreeSeg(tx, 0.93, cx, 0.39);
+        var leafOff = [-0.33, 0.33];
+        for (var lf = 0; lf < 2; lf++) {
+          var lx = cx + leafOff[lf];
+          var leaf = wireBox(0.24, 0.16, 0.1, M.cyanWire);
+          leaf.position.set(lx, -0.52, 0);
+          left.add(leaf);
+          addTreeSeg(cx, 0.17, lx, -0.44);
+        }
+      }
+    }
+    left.add(detailLabel('Short path = higher anomaly score', { color: '#22C55E', fontPx: 34, canvasW: 900, canvasH: 54, scaleX: 5.8, scaleY: 0.36, bg: false, weight: '500' }).translateY(-1.25));
+    left.add(detailLabel('Output: one anomaly score per patient', { color: '#E5E7EB', fontPx: 32, canvasW: 980, canvasH: 54, scaleX: 6.0, scaleY: 0.34, bg: false, weight: '500' }).translateY(-1.78));
+    left.add(detailLabel('200 trees vote together', { color: '#00F0FF', fontPx: 30, canvasW: 800, canvasH: 50, scaleX: 5.2, scaleY: 0.32, bg: false, weight: '500' }).translateY(-2.25));
+
+    // ── Dense Autoencoder panel (right) ─────────────────────────────────────
+    var right = detailPanel(sc, 4.6, 0.35, 8.9, 5.7, C.blue);
+    right.add(detailLabel('DENSE AUTOENCODER', { color: '#3ea6ff', fontPx: 42, canvasW: 900, canvasH: 68, scaleX: 5.6, scaleY: 0.46, bg: false }).translateY(2.35));
+    right.add(detailLabel('35 → 24 → 12 → 24 → 35 layers', { color: '#00F0FF', fontPx: 32, canvasW: 900, canvasH: 56, scaleX: 5.8, scaleY: 0.36, bg: false, weight: '500' }).translateY(1.93));
+
+    var layerX = [-3.1, -1.55, 0, 1.55, 3.1];
+    var counts = [7, 5, 3, 5, 7];
+    var centerY = 0.72;
+    var nodeY = function (layer, idx) {
+      return centerY + (idx - (counts[layer] - 1) / 2) * 0.26;
+    };
+    var connPts = [];
+    for (var la = 0; la < 4; la++) {
+      for (var na = 0; na < counts[la]; na++) {
+        for (var nb = 0; nb < counts[la + 1]; nb++) {
+          connPts.push(new THREE.Vector3(layerX[la], nodeY(la, na), 0));
+          connPts.push(new THREE.Vector3(layerX[la + 1], nodeY(la + 1, nb), 0));
+        }
+      }
+    }
+    right.add(new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(connPts),
+      new THREE.LineBasicMaterial({ color: C.cyan, transparent: true, opacity: 0.17 })
+    ));
+    var nodeGeo = new THREE.EdgesGeometry(new THREE.SphereGeometry(0.075, 6, 4));
+    for (var ly = 0; ly < 5; ly++) {
+      var nodeMat = ly === 2 ? M.greenWire : M.cyanWire;
+      for (var ni = 0; ni < counts[ly]; ni++) {
+        var node = new THREE.LineSegments(nodeGeo, nodeMat);
+        node.position.set(layerX[ly], nodeY(ly, ni), 0.03);
+        right.add(node);
+      }
+      var countColor = ly === 2 ? '#22C55E' : '#00F0FF';
+      right.add(detailLabel(String(counts[ly]), { color: countColor, fontPx: 32, canvasW: 200, canvasH: 52, scaleX: 1.2, scaleY: 0.32, bg: false }).translateX(layerX[ly]).translateY(-0.58));
+    }
+    right.add(detailLabel('input', { color: '#E5E7EB', fontPx: 28, canvasW: 300, canvasH: 48, scaleX: 1.9, scaleY: 0.28, bg: false, weight: '500' }).translateX(layerX[0]).translateY(-0.98));
+    right.add(detailLabel('latent (12)', { color: '#22C55E', fontPx: 28, canvasW: 360, canvasH: 48, scaleX: 2.2, scaleY: 0.28, bg: false, weight: '500' }).translateX(layerX[2]).translateY(-0.98));
+    right.add(detailLabel('output', { color: '#E5E7EB', fontPx: 28, canvasW: 300, canvasH: 48, scaleX: 1.9, scaleY: 0.28, bg: false, weight: '500' }).translateX(layerX[4]).translateY(-0.98));
+    right.add(detailLabel('Compresses 35 → 12, then rebuilds 35', { color: '#E5E7EB', fontPx: 32, canvasW: 1000, canvasH: 54, scaleX: 6.0, scaleY: 0.34, bg: false, weight: '500' }).translateY(-1.48));
+    right.add(detailLabel('High rebuild error = unusual', { color: '#22C55E', fontPx: 34, canvasW: 900, canvasH: 54, scaleX: 5.8, scaleY: 0.36, bg: false, weight: '500' }).translateY(-1.95));
+
+    // ── Shared I/O strip (bottom) ───────────────────────────────────────────
+    var strip = detailPanel(sc, -0.1, -3.1, 16.0, 1.15, C.green);
+    strip.add(detailLabel('35 static fields  →  Isolation Forest + Autoencoder  →  AI card', { color: '#22C55E', fontPx: 34, canvasW: 1600, canvasH: 56, scaleX: 14.4, scaleY: 0.42, bg: false }).translateY(0.22));
+    strip.add(detailLabel('AI flagged / No flag / Limited  →  Flag in Alerts adds one ai_anomaly alert', { color: '#E5E7EB', fontPx: 30, canvasW: 1750, canvasH: 56, scaleX: 14.8, scaleY: 0.38, bg: false, weight: '500' }).translateY(-0.2));
+
+    var hit = new THREE.Mesh(new THREE.BoxGeometry(18.2, 7.8, 0.8), M.hit);
+    hit.name = 'ml-detail';
+    hit.position.set(0, 0.1, 0);
+    sc.add(hit);
     return sc;
   }
 
@@ -887,14 +1145,17 @@
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('touchstart', onTouchStart, { passive: true });
     canvas.addEventListener('touchmove', onTouchMove, { passive: false });
-    canvas.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('resize', onResize, { passive: true });
 
     var sensorClose = document.getElementById('cviz-sensor-close');
     if (sensorClose) sensorClose.addEventListener('click', hideSensorPanel);
 
     var btn = document.getElementById('cviz-back');
-    if (btn) btn.addEventListener('click', function () { goTo('hardware'); });
+    if (btn) btn.addEventListener('click', function () {
+      if (transitioning) return;
+      if (view === 'database' || view === 'pms' || view === 'ml') { goTo('software'); return; }
+      goTo('hardware');
+    });
 
     var dragBtn = document.getElementById('cviz-drag-btn');
     if (dragBtn) dragBtn.addEventListener('click', toggleDragMode);
@@ -920,7 +1181,7 @@
     var t = performance.now() * 0.001;
 
     // ── Continuous 360° auto-rotate when not in drag mode ───────────────────
-    if (!dragMode && !transitioning && view !== 'patient' && view !== 'esp32') {
+    if (!dragMode && !transitioning && view !== 'patient' && view !== 'esp32' && view !== 'database' && view !== 'pms' && view !== 'ml') {
       autoRotateAngle += 0.004; // ~0.23° per frame, full rotation in ~26s
       var dist = 18;
       var camY = 6;
@@ -1167,6 +1428,86 @@
     };
   }
 
+  var softwareFocus = new THREE.Vector3(-6, 0.9, 0);
+
+  function zoomIntoSoftware(which) {
+    if (transitioning || view !== 'software') return;
+    transitioning = true;
+    controls.enabled = false;
+    zoomTarget = null;
+    hideInfo();
+
+    var hc = document.getElementById('cviz-container');
+    if (hc) hc.style.cursor = 'wait';
+
+    var focus = which === 'database'
+      ? new THREE.Vector3(-6, 0.9, 0)
+      : which === 'pms'
+        ? new THREE.Vector3(0, 1.8, 0)
+        : new THREE.Vector3(-1.5, -2.3, 0);
+    softwareFocus.copy(focus);
+
+    var fromPos = camera.position.clone();
+    var offset = new THREE.Vector3().subVectors(fromPos, focus);
+    offset.y = Math.max(offset.y * 0.35, 1.2);
+    if (offset.length() < 0.01) offset.set(0, 1.5, 7);
+    offset.normalize().multiplyScalar(which === 'database' ? 5.5 : 6.0);
+
+    transition = {
+      from: { pos: fromPos, look: new THREE.Vector3(0, 0, 0) },
+      to:   { pos: focus.clone().add(offset), look: focus },
+      startTime: performance.now(),
+      duration: 950,
+      onDone: function () { openSoftwareDetail(which); }
+    };
+  }
+
+  function openSoftwareDetail(which) {
+    if (view !== 'software') return;
+
+    var cur = scene.children[0];
+    if (cur) { cur.visible = false; scene.remove(cur); }
+    if (which === 'database') scene.add(buildDatabaseDetail());
+    else if (which === 'pms') scene.add(buildPMSDetail());
+    else scene.add(buildMLDetail());
+
+    view = which;
+    transitioning = true;
+    controls.enabled = false;
+    zoomTarget = null;
+    hideInfo();
+    hideSensorPanel();
+
+    var btn = document.getElementById('cviz-back');
+    if (btn) btn.classList.add('visible');
+    setBackLabel('Back to Software');
+
+    var hint = document.getElementById('cviz-hint');
+    if (hint) hint.style.display = 'none';
+    var pHint = document.getElementById('cviz-patient-hint');
+    if (pHint) pHint.classList.remove('visible');
+    var eHint = document.getElementById('cviz-esp32-hint');
+    if (eHint) eHint.classList.remove('visible');
+    setUiHint(which === 'database'
+      ? 'Click the JSON diagram to see how the database stores data'
+      : which === 'pms'
+        ? 'Click the PMS diagram to see what the PMS can do'
+        : 'Click the models diagram to see how the AI check works');
+
+    var hc = document.getElementById('cviz-container');
+    if (hc) hc.style.cursor = 'wait';
+
+    var aspect = camera.aspect || 1.5;
+    var detailDist = Math.max(16.5, 7.5 / (Math.tan(Math.PI / 8) * aspect));
+
+    transition = {
+      from: { pos: camera.position.clone(), look: softwareFocus.clone() },
+      to:   { pos: new THREE.Vector3(0, 1.0, detailDist), look: new THREE.Vector3(0, -0.05, 0) },
+      startTime: performance.now(),
+      duration: 1100
+    };
+  }
+
   function goTo(target) {
     if (transitioning || view === target) return;
     transitioning = true;
@@ -1183,7 +1524,8 @@
     view = target;
 
     var btn = document.getElementById('cviz-back');
-    if (btn) btn.classList.toggle('visible', view === 'software' || view === 'patient' || view === 'esp32');
+    if (btn) btn.classList.toggle('visible', view !== 'hardware');
+    setBackLabel('Back to Hardware');
 
     var hint = document.getElementById('cviz-hint');
     if (hint) hint.style.display = view === 'hardware' ? '' : 'none';
@@ -1192,7 +1534,8 @@
     if (pHint) pHint.classList.toggle('visible', view === 'patient');
     var eHint = document.getElementById('cviz-esp32-hint');
     if (eHint) eHint.classList.toggle('visible', view === 'esp32');
-    if (view !== 'patient') hideSensorPanel();
+    setUiHint(view === 'software' ? 'Click the database, PMS screen, or ML models for details' : '');
+    hideSensorPanel();
 
     var hc = document.getElementById('cviz-container');
     if (hc) hc.style.cursor = 'wait';
@@ -1341,11 +1684,13 @@
   };
 
   function onPointerDown(e) {
+    if (e.button !== 0) return;
     clickStart.x = e.clientX;
     clickStart.y = e.clientY;
   }
 
   function onPointerUp(e) {
+    if (e.button !== 0) return;
     if (transitioning) return;
     var dx = e.clientX - clickStart.x;
     var dy = e.clientY - clickStart.y;
@@ -1375,14 +1720,31 @@
         goTo('hardware');
         return;
       }
+      if ((name === 'database-hit' || parentName === 'database') && view === 'software') {
+        zoomIntoSoftware('database');
+        return;
+      }
+      if ((name === 'pms-hit' || parentName === 'pms') && view === 'software') {
+        zoomIntoSoftware('pms');
+        return;
+      }
+      if (name === 'ml-hit' && view === 'software') {
+        zoomIntoSoftware('ml');
+        return;
+      }
       if ((name === 'esp32-hit' || parentName === 'esp32') && view === 'hardware') {
         zoomIntoESP32();
         return;
       }
-      if (name === 'database' && view === 'software') { showInfo(infoData.database); return; }
+      if (name === 'sensor-ecg' && view === 'patient') { showSensorPanel('ecg'); return; }
+      if (name === 'sensor-spo2' && view === 'patient') { showSensorPanel('spo2'); return; }
+      if (name === 'esp32-blueprint' && view === 'esp32') { showSensorPanel('esp32'); return; }
+      if (name === 'database-detail' && view === 'database') { showSensorPanel('database'); return; }
+      if (name === 'pms-detail' && view === 'pms') { showSensorPanel('pms'); return; }
+      if (name === 'ml-detail' && view === 'ml') { showSensorPanel('ml'); return; }
     }
     hideInfo();
-    if (view === 'patient' || view === 'esp32') hideSensorPanel();
+    if (view === 'patient' || view === 'esp32' || view === 'database' || view === 'pms' || view === 'ml') hideSensorPanel();
   }
 
   function onPointerMove(e) {
@@ -1404,6 +1766,10 @@
       if (view === 'hardware' && (n === 'patient-hit' || pn === 'patient')) hoveringClickable = true;
       if (view === 'hardware' && (n === 'esp32-hit' || pn === 'esp32')) hoveringClickable = true;
       if (view === 'esp32' && n === 'esp32-blueprint') hoveringClickable = true;
+      if (view === 'software' && (n === 'database-hit' || pn === 'database' || n === 'pms-hit' || pn === 'pms' || n === 'ml-hit')) hoveringClickable = true;
+      if (view === 'database' && n === 'database-detail') hoveringClickable = true;
+      if (view === 'pms' && n === 'pms-detail') hoveringClickable = true;
+      if (view === 'ml' && n === 'ml-detail') hoveringClickable = true;
       if (view === 'patient' && (n === 'sensor-ecg' || n === 'sensor-spo2')) hoveringClickable = true;
     }
     canvas.style.cursor = hoveringClickable ? 'pointer' : (dragMode ? 'grab' : 'default');
@@ -1472,6 +1838,50 @@
         'If a link fails, packets wait in a 24-slot ring buffer (about 12 s) and are resent when the link returns.',
         'The admin dashboard sets the doctor IP and port. The gateway puts it in each ACK as doctor_endpoint; the ESP32 saves it as pms-link / doctor_ep.'
       ]
+    },
+    database: {
+      title: 'Database \u2014 JSON storage details',
+      sub: 'FrontEnd/my-app/data/pms.json \u00B7 written by the Next.js API \u00B7 read on every page load',
+      items: [
+        'One JSON file stores the whole doctor app: patients, devices, readings, alerts and clinical records.',
+        'File location: FrontEnd/my-app/data/pms.json. The app reads it on start and writes it after each change.',
+        'patients: patient_code, name, age, gender, phone, ward and bed. A new ESP32 patient code also creates a patient profile.',
+        'devices: device_id, patient_code, firmware and last_seen. The Devices tab uses last_seen to show online or offline.',
+        'readings: device_id, patient_code, recorded_at, instant_bpm, spo2_percent, pulse_bpm, ecg_sample_window (48 samples) and status flags.',
+        'alerts: type, severity, message, created_at, acknowledged and the related reading. An unacknowledged alert blocks duplicates of the same type.',
+        'records: patient_code, title, notes, author and created_at. Doctors add clinical notes from the patient view.',
+        'The AI check reads static profile and clinical record fields from this file. It does not use live ECG or SpO\u2082 values.'
+      ]
+    },
+    pms: {
+      title: 'PMS (Patient Management System) \u2014 what it can do',
+      sub: 'Next.js 15 clinician app \u00B7 localhost:3000 \u00B7 tabs: Patients, Monitoring, Alerts, Devices',
+      items: [
+        'Add patients: create a patient with patient_code, name, age, gender, ward and bed. A new ESP32 patient code also creates a profile on first contact.',
+        'Edit patients: update profile details and risk notes from the Patients tab.',
+        'Add clinical records: doctors add visit notes, diagnosis and history to a patient. Records are kept in pms.json.',
+        'Register devices: add an ESP32-S3 board by device_id and assign it to a patient. The Devices tab lists each board and its last_seen time.',
+        'Monitor results: the Monitoring tab shows one live card per ESP32 device with heart rate, SpO\u2082, pulse, leads status and online state, refreshed every 2 s.',
+        'View device detail: a device page shows live vitals, an ECG waveform chart, reading history and clinical records.',
+        'Handle alerts: rules create alerts for leads off, low signal quality, heart rate high / low, R-R long / short, arrhythmia, low SpO\u2082, low perfusion and finger not detected. New alerts play a sound and show a popup.',
+        'Acknowledge alerts: doctors acknowledge alerts in the Alerts tab. One unacknowledged alert per type prevents duplicates.',
+        'Run AI check: the AI card scores the patient profile and newest records with two unsupervised models; Flag in Alerts adds one ai_anomaly alert.',
+        'Data link: every POST /api/v1/telemetry/request packet from the ESP32 is stored as a new reading and triggers the clinical rules.'
+      ]
+    },
+    ml: {
+      title: 'ML models \u2014 AI anomaly check details',
+      sub: 'Isolation Forest (200 trees) + Dense Autoencoder (35 \u2192 24 \u2192 12 \u2192 24 \u2192 35) \u00B7 35 static fields',
+      items: [
+        'Purpose: give the doctor an early warning from stored patient data. It is a hint, not a diagnosis.',
+        'Inputs: 35 static fields from the patient profile and newest clinical records, such as age, gender, history, triage vitals and lab values. Live ECG and SpO\u2082 are not inputs.',
+        'Missing fields: filled with training medians before scoring.',
+        'Isolation Forest: 200 random trees split random features. A point isolated in few splits gets a higher anomaly score.',
+        'Dense Autoencoder: compresses the 35 values to 24, then 12, and rebuilds them back to 35. High rebuild error means unusual.',
+        'Output: both models give a score for each patient snapshot. The AI card shows AI flagged, No flag or Limited data, with used fields and missing count.',
+        'Alert: Flag in Alerts adds one ai_anomaly alert. Severity is medium; it is high when both models flag.',
+        'Metrics on the KEMU test set (368 rows): AUC about 0.54 to 0.55; 19 of 368 rows flagged; at 0.286 recall precision is 0.000. Live vitals are not inputs yet.'
+      ]
     }
   };
 
@@ -1497,27 +1907,6 @@
   function hideSensorPanel() {
     var panel = document.getElementById('cviz-sensor-panel');
     if (panel) panel.classList.remove('visible');
-  }
-
-  function onContextMenu(e) {
-    if (view !== 'patient' && view !== 'esp32') return;
-    e.preventDefault();
-    if (transitioning) return;
-
-    var canvas = renderer.domElement;
-    var rect = canvas.getBoundingClientRect();
-    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-    raycaster.setFromCamera(mouse, camera);
-    var hits = raycaster.intersectObjects(scene.children, true);
-    for (var i = 0; i < hits.length; i++) {
-      var n = hits[i].object.name;
-      if (n === 'sensor-ecg') { showSensorPanel('ecg'); return; }
-      if (n === 'sensor-spo2') { showSensorPanel('spo2'); return; }
-      if (n === 'esp32-blueprint' && view === 'esp32') { showSensorPanel('esp32'); return; }
-    }
-    hideSensorPanel();
   }
 
   function onResize() {

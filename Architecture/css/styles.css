@@ -856,13 +856,15 @@ p {
 
 /* Patient sensor detail */
 #cviz-patient-hint,
-#cviz-esp32-hint {
+#cviz-esp32-hint,
+#cviz-ui-hint {
   top: 24px;
   bottom: auto;
 }
 
 #cviz-patient-hint .cviz-hint-text,
-#cviz-esp32-hint .cviz-hint-text {
+#cviz-esp32-hint .cviz-hint-text,
+#cviz-ui-hint .cviz-hint-text {
   white-space: normal;
   text-align: center;
 }
@@ -959,7 +961,8 @@ p {
 
 @media (max-width: 768px) {
   #cviz-patient-hint,
-  #cviz-esp32-hint {
+  #cviz-esp32-hint,
+#cviz-ui-hint {
     top: 16px;
     bottom: auto;
   }
